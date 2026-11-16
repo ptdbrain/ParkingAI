@@ -1,4 +1,7 @@
--r requirements-core.txt
-
-# Install this separately only when running real inference:
-# pip install -r requirements-inference.txt
+fastapi>=0.115,<1
+uvicorn[standard]>=0.34,<1
+numpy>=2.0,<3
+opencv-python>=4.10,<5
+Pillow>=11,<13
+python-dotenv>=1,<2
+tzdata>=2024.1

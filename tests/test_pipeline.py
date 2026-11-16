@@ -1,65 +1,67 @@
 from __future__ import annotations
 
-import asyncio
+import numpy as np
 
-from app.ai.pipeline import PipelineRuntime
-from app.config import Settings
-from app.core.camera import FakeFrameGenerator
-
-
-def test_mock_pipeline_produces_structured_events() -> None:
-    async def run_pipeline() -> list[dict[str, object]]:
-        settings = Settings(queue_max_size=8, frame_width=320, frame_height=180)
-        runtime = PipelineRuntime(settings=settings)
-        await runtime.start()
-
-        generator = FakeFrameGenerator(width=320, height=180)
-        await runtime.submit_frame(generator.next_frame())
-
-        events: list[dict[str, object]] = []
-        deadline = asyncio.get_running_loop().time() + 2.0
-        required_types = {"car", "slot", "fire", "anomaly"}
-        while {event["type"] for event in events} < required_types and asyncio.get_running_loop().time() < deadline:
-            event = await runtime.read_event(timeout=0.5)
-            if event is not None:
-                events.append(event)
-
-        await runtime.stop()
-        return events
-
-    events = asyncio.run(run_pipeline())
-
-    assert events
-    assert {event["type"] for event in events}.issuperset({"car", "slot", "fire", "anomaly"})
-    for event in events:
-        assert {"frame_id", "timestamp", "type", "bbox", "confidence"}.issubset(event)
+from app.domain import OCRResult, PlateDetection
+from app.pipeline import ANPRPipeline
 
 
-def test_license_plate_detection_feeds_ocr_crop() -> None:
-    async def run_pipeline() -> list[dict[str, object]]:
-        settings = Settings(queue_max_size=8, frame_width=320, frame_height=180)
-        runtime = PipelineRuntime(settings=settings)
-        await runtime.start()
+class StaticDetector:
+    backend_name = "unit-detector"
 
-        generator = FakeFrameGenerator(width=320, height=180)
-        await runtime.submit_frame(generator.next_frame())
+    def detect(self, image: np.ndarray) -> list[PlateDetection]:
+        return [
+            PlateDetection(
+                bbox=[2, 1, 8, 5],
+                confidence=0.92,
+            )
+        ]
 
-        events: list[dict[str, object]] = []
-        deadline = asyncio.get_running_loop().time() + 2.0
-        while asyncio.get_running_loop().time() < deadline:
-            event = await runtime.read_event(timeout=0.5)
-            if event is not None:
-                events.append(event)
-            if any(event.get("plate_text") for event in events):
-                break
 
-        await runtime.stop()
-        return events
+class RecordingRecognizer:
+    backend_name = "unit-ocr"
 
-    events = asyncio.run(run_pipeline())
-    plate_events = [event for event in events if event.get("plate_text")]
+    def __init__(self) -> None:
+        self.crop_shapes: list[tuple[int, ...]] = []
 
-    assert plate_events
-    assert plate_events[0]["type"] == "car"
-    assert plate_events[0]["bbox"] == [70, 190, 165, 225]
-    assert plate_events[0]["image_crop"] == "frame-1:crop-70-190-165-225"
+    def recognize(self, crop: np.ndarray) -> OCRResult:
+        self.crop_shapes.append(crop.shape)
+        return OCRResult(text="51A12345", confidence=0.87)
+
+
+def test_pipeline_detects_crops_and_reads_plate() -> None:
+    image = np.zeros((6, 10, 3), dtype=np.uint8)
+    recognizer = RecordingRecognizer()
+    pipeline = ANPRPipeline(
+        detector=StaticDetector(),
+        recognizer=recognizer,
+        crop_padding_ratio=0.0,
+    )
+
+    result = pipeline.recognize(image)
+
+    assert result.image_width == 10
+    assert result.image_height == 6
+    assert len(result.plates) == 1
+    plate = result.plates[0]
+    assert plate.bbox == [2, 1, 8, 5]
+    assert plate.detection_confidence == 0.92
+    assert plate.text == "51A12345"
+    assert plate.ocr_confidence == 0.87
+    assert plate.detector_backend == "unit-detector"
+    assert plate.ocr_backend == "unit-ocr"
+    assert recognizer.crop_shapes == [(4, 6, 3)]
+
+
+def test_pipeline_clamps_padded_crop_to_image_boundaries() -> None:
+    image = np.zeros((6, 10, 3), dtype=np.uint8)
+    recognizer = RecordingRecognizer()
+    pipeline = ANPRPipeline(
+        detector=StaticDetector(),
+        recognizer=recognizer,
+        crop_padding_ratio=0.5,
+    )
+
+    pipeline.recognize(image)
+
+    assert recognizer.crop_shapes == [(6, 10, 3)]

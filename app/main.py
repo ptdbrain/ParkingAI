@@ -1,72 +1,503 @@
 from __future__ import annotations
 
-import asyncio
-import contextlib
 import logging
-from collections.abc import AsyncIterator
+import sqlite3
+import threading
 from contextlib import asynccontextmanager
+from datetime import datetime
+from io import BytesIO
+from pathlib import Path
+from typing import TYPE_CHECKING, Annotated
 
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import Body, FastAPI, HTTPException
+from fastapi.responses import RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
-from app.ai.pipeline import PipelineRuntime
-from app.backend.api.routes import cameras, slots, vehicles, ws
-from app.config import get_settings
-from app.core.camera import FakeFrameGenerator
-from app.db.session import init_db
-from app.logging_config import configure_logging
+from app.cameras import CameraConfig, CameraRegion, CameraService
+from app.config import Settings
+from app.domain import ANPRResult
+from app.http import RequestGuard
+from app.intelligence import VehicleIntelligence
 
-logger = logging.getLogger(__name__)
+if TYPE_CHECKING:
+    import numpy as np
+
+    from app.pipeline import ANPRPipeline
+from app.parking import ParkingStore
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Start database and AI runtime for the API process."""
+class ParkingSpotRequest(BaseModel):
+    spot_id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    bbox: list[int] = Field(min_length=4, max_length=4)
+    ownership_status: str = "available"
+    hourly_rate: int = Field(default=0, ge=0)
 
-    settings = get_settings()
-    configure_logging(settings.log_level)
-    await init_db()
 
-    runtime = PipelineRuntime(settings)
-    await runtime.start()
-    app.state.pipeline_runtime = runtime
-    demo_task = asyncio.create_task(_feed_demo_frames(runtime, settings.frame_rate_limit), name="demo-frame-feed")
-    logger.info("FastAPI application started")
+class VehicleAssignmentRequest(BaseModel):
+    plate: str = Field(min_length=1)
+    vehicle_make: str = Field(min_length=1)
+
+
+class ContractRequest(BaseModel):
+    spot_id: str = Field(min_length=1)
+    contract_type: str
+    customer_name: str = Field(min_length=1)
+    customer_phone: str | None = None
+    plate: str = Field(min_length=1)
+    vehicle_make: str = Field(min_length=1)
+    start_date: str
+    end_date: str | None = None
+    monthly_rate: int = Field(default=0, ge=0)
+    deposit: int = Field(default=0, ge=0)
+
+
+class PaymentRequest(BaseModel):
+    session_id: int
+    payment_method: str = "cash"
+    amount: int | None = Field(default=None, ge=0)
+
+
+class DemoObservationRequest(BaseModel):
+    spot_id: str = Field(min_length=1)
+    plate: str | None = None
+    observed_at: str | None = None
+
+
+class RenewalRequest(BaseModel):
+    end_date: str
+
+
+class ContractInvoiceRequest(BaseModel):
+    period: str
+
+
+class InvoicePaymentRequest(BaseModel):
+    payment_method: str = "cash"
+
+
+class CameraRegionRequest(BaseModel):
+    spot_id: str = Field(min_length=1)
+    bbox: list[float] = Field(min_length=4, max_length=4)
+
+
+class CameraRequest(BaseModel):
+    camera_id: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=100)
+    source_type: str
+    source: str | None = Field(default=None, min_length=1, max_length=2048)
+    regions: list[CameraRegionRequest] = Field(min_length=1, max_length=100)
+    autostart: bool = False
+
+
+class PipelineProvider:
+    """Load model weights only when the first recognition request arrives."""
+
+    def __init__(self, settings: Settings | None = None) -> None:
+        self.settings = settings or Settings.from_env()
+        self._pipeline: ANPRPipeline | None = None
+        self._lock = threading.RLock()
+
+    def get(self) -> ANPRPipeline:
+        with self._lock:
+            if self._pipeline is None:
+                from app.factory import create_pipeline
+
+                try:
+                    self._pipeline = create_pipeline(self.settings)
+                except Exception as exc:
+                    logging.getLogger(__name__).exception("Unable to initialize ANPR models")
+                    raise RuntimeError("Unable to load AI checkpoints; check model paths and dependencies") from exc
+            return self._pipeline
+
+    def recognize(self, image: np.ndarray) -> ANPRResult:
+        """Serialize model calls shared by upload endpoints and camera workers."""
+        with self._lock:
+            return self.get().recognize(image)
+
+
+def decode_image(payload: bytes, *, max_pixels: int = 20_000_000) -> np.ndarray:
+    import cv2
+    import numpy as np
+
+    if not payload:
+        raise ValueError("Request body is not a valid image")
+    from PIL import Image, UnidentifiedImageError
+
     try:
-        yield
-    finally:
-        demo_task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await demo_task
-        await runtime.stop()
-        logger.info("FastAPI application stopped")
+        with Image.open(BytesIO(payload)) as header:
+            if header.width * header.height > max_pixels:
+                raise ValueError("Image exceeds the configured pixel limit")
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+        raise ValueError("Request body is not a valid image or supported format") from exc
+    try:
+        image = cv2.imdecode(np.frombuffer(payload, dtype=np.uint8), cv2.IMREAD_COLOR)
+    except cv2.error as exc:
+        raise ValueError("Request body is not a valid image") from exc
+    if image is None:
+        raise ValueError("Request body is not a valid image")
+    return image
 
 
-def create_app() -> FastAPI:
-    """Application factory for ASGI servers and tests."""
-
-    settings = get_settings()
-    app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=False,
-        allow_methods=["*"],
-        allow_headers=["*"],
+def create_app(provider: PipelineProvider | None = None, parking_store: ParkingStore | None = None) -> FastAPI:
+    provider = provider or PipelineProvider()
+    settings = provider.settings
+    parking_store = parking_store or ParkingStore(
+        settings.parking_database_path,
+        detection_confidence=settings.detection_confidence,
+        ocr_confidence=settings.ocr_confidence,
     )
-    app.include_router(vehicles.router)
-    app.include_router(slots.router)
-    app.include_router(cameras.router)
-    app.include_router(ws.router)
+    intelligence = VehicleIntelligence(parking_store, settings)
+    cameras = CameraService(parking_store, provider, settings, intelligence=intelligence)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        from starlette.concurrency import run_in_threadpool
+
+        intelligence.start()
+        await run_in_threadpool(cameras.startup)
+        try:
+            yield
+        finally:
+            await run_in_threadpool(cameras.shutdown)
+            await run_in_threadpool(intelligence.shutdown)
+
+    app = FastAPI(
+        title="License Plate Detection and OCR API",
+        version="1.1.0",
+        lifespan=lifespan,
+    )
+    app.add_middleware(RequestGuard, api_key=settings.api_key, max_bytes=settings.max_request_bytes)
+    app.state.cameras = cameras
+    app.state.intelligence = intelligence
+    app.state.parking_store = parking_store
+    app.state.provider = provider
+    dashboard_path = Path(__file__).resolve().parent.parent / "frontend"
+    if dashboard_path.exists():
+        app.mount("/dashboard", StaticFiles(directory=dashboard_path, html=True), name="dashboard")
+
+    @app.get("/", include_in_schema=False)
+    def homepage():
+        return RedirectResponse("/dashboard/")
+
+    @app.get("/health")
+    def health() -> dict[str, object]:
+        return {
+            "status": "ok",
+            "models_loaded": provider._pipeline is not None,
+            "detector_weights_found": provider.settings.detector_weights.exists(),
+            "ocr_weights_found": provider.settings.ocr_weights.exists(),
+        }
+
+    @app.post("/recognize")
+    def recognize(
+        payload: Annotated[
+            bytes,
+            Body(media_type="application/octet-stream"),
+        ],
+    ) -> dict[str, object]:
+        try:
+            image = decode_image(payload, max_pixels=settings.max_image_pixels)
+            return provider.recognize(image).to_dict()
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except (FileNotFoundError, RuntimeError, ImportError) as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    @app.get("/parking/spots")
+    def list_parking_spots() -> list[dict[str, object]]:
+        return parking_store.list_spots()
+
+    @app.post("/parking/spots", status_code=201)
+    def create_parking_spot(request: ParkingSpotRequest) -> dict[str, object]:
+        try:
+            return parking_store.create_spot(
+                request.spot_id,
+                request.name,
+                tuple(request.bbox),
+                ownership_status=request.ownership_status,
+                hourly_rate=request.hourly_rate,
+            )
+        except (ValueError, sqlite3.IntegrityError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.put("/parking/spots/{spot_id}/vehicle")
+    def assign_parking_vehicle(spot_id: str, request: VehicleAssignmentRequest) -> dict[str, object]:
+        try:
+            return parking_store.assign_vehicle(spot_id, request.plate, request.vehicle_make)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.put("/parking/spots/{spot_id}")
+    def update_spot(spot_id: str, request: ParkingSpotRequest):
+        try:
+            return parking_store.update_spot(
+                spot_id, name=request.name, bbox=tuple(request.bbox), hourly_rate=request.hourly_rate
+            )
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/parking/spots/{spot_id}/session")
+    def get_parking_session(spot_id: str) -> dict[str, object] | None:
+        try:
+            parking_store.get_spot(spot_id)
+            return parking_store.active_session(spot_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/parking/alerts")
+    def list_parking_alerts(unresolved_only: bool = False) -> list[dict[str, object]]:
+        return parking_store.list_alerts(unresolved_only=unresolved_only)
+
+    @app.post("/parking/alerts/{alert_id}/resolve")
+    def resolve_parking_alert(alert_id: int) -> dict[str, object]:
+        try:
+            return parking_store.resolve_alert(alert_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/parking/contracts")
+    def list_parking_contracts(active_only: bool = False) -> list[dict[str, object]]:
+        return parking_store.list_contracts(active_only=active_only)
+
+    @app.post("/parking/contracts", status_code=201)
+    def create_parking_contract(request: ContractRequest) -> dict[str, object]:
+        try:
+            return parking_store.create_contract(**request.model_dump())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/parking/contracts/{contract_id}/renew")
+    def renew_contract(contract_id: int, request: RenewalRequest):
+        try:
+            return parking_store.renew_contract(contract_id, request.end_date)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/parking/contracts/{contract_id}/cancel")
+    def cancel_contract(contract_id: int):
+        try:
+            return parking_store.cancel_contract(contract_id)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/parking/invoices")
+    def list_invoices():
+        return [parking_store.invoice(s["id"]) for s in parking_store.list_sessions() if s["ended_at"]]
+
+    @app.get("/parking/invoices/{session_id}")
+    def invoice(session_id: int):
+        try:
+            return parking_store.invoice(session_id)
+        except ValueError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.get("/parking/contract-invoices")
+    def contract_invoices():
+        return parking_store.list_contract_invoices()
+
+    @app.post("/parking/contracts/{contract_id}/invoice", status_code=201)
+    def bill_contract(contract_id: int, request: ContractInvoiceRequest):
+        try:
+            return parking_store.bill_contract(contract_id, period=request.period)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/parking/contract-invoices/{invoice_id}/pay")
+    def pay_contract_invoice(invoice_id: int, request: InvoicePaymentRequest):
+        try:
+            return parking_store.pay_contract_invoice(invoice_id, payment_method=request.payment_method)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/parking/sessions")
+    def list_parking_sessions(active_only: bool = False) -> list[dict[str, object]]:
+        return parking_store.list_sessions(active_only=active_only)
+
+    @app.post("/parking/payments", status_code=201)
+    def record_parking_payment(request: PaymentRequest) -> dict[str, object]:
+        try:
+            return parking_store.record_payment(**request.model_dump())
+        except (ValueError, sqlite3.IntegrityError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/parking/reports/revenue")
+    def parking_revenue_report(start_date: str | None = None, end_date: str | None = None) -> dict[str, object]:
+        try:
+            return parking_store.revenue_report(start_date=start_date, end_date=end_date)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/parking/dashboard")
+    def parking_dashboard() -> dict[str, object]:
+        return {
+            "summary": parking_store.dashboard_summary(),
+            "spots": parking_store.dashboard_spots(),
+            "alerts": parking_store.list_alerts(unresolved_only=True),
+            "revenue": parking_store.revenue_report(),
+            "contracts": parking_store.list_contracts(),
+            "sessions": parking_store.list_sessions(),
+            "invoices": [parking_store.invoice(s["id"]) for s in parking_store.list_sessions() if s["ended_at"]],
+            "contract_invoices": parking_store.list_contract_invoices(),
+        }
+
+    @app.post("/parking/demo/seed")
+    def seed_parking_demo() -> dict[str, object]:
+        if not settings.enable_demo:
+            raise HTTPException(403, "Demo endpoints are disabled")
+        return {"spots": parking_store.seed_demo_data(), "summary": parking_store.dashboard_summary()}
+
+    @app.post("/parking/demo/observe")
+    def simulate_parking_observation(request: DemoObservationRequest) -> dict[str, object]:
+        if not settings.enable_demo:
+            raise HTTPException(403, "Demo endpoints are disabled")
+        try:
+            observed_at = datetime.fromisoformat(request.observed_at) if request.observed_at else None
+            return parking_store.simulate_observation(request.spot_id, plate=request.plate, observed_at=observed_at)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/parking/spots/{spot_id}/checkout")
+    def checkout_parking_spot(spot_id: str, ended_at: str | None = None) -> dict[str, object]:
+        from datetime import datetime
+
+        try:
+            parsed_ended_at = datetime.fromisoformat(ended_at) if ended_at else None
+            return parking_store.checkout(spot_id, ended_at=parsed_ended_at)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/parking/observe")
+    def observe_parking(
+        payload: Annotated[bytes, Body(media_type="application/octet-stream")],
+        observed_at: str | None = None,
+        camera_id: str | None = None,
+    ) -> dict[str, object]:
+        from datetime import datetime
+
+        try:
+            image = decode_image(payload, max_pixels=settings.max_image_pixels)
+            result = provider.recognize(image)
+            parsed_observed_at = datetime.fromisoformat(observed_at) if observed_at else None
+            if camera_id:
+                config = cameras.registry.get(camera_id)
+                # Use the same normalized camera mapping for single-frame uploads.
+                # Uploads are explicit observations, so they bypass temporal confirmation.
+                observation = cameras.observe_upload(config, result, observed_at=parsed_observed_at)
+            else:
+                if cameras.registry.list():
+                    raise ValueError("camera_id is required when cameras are configured")
+                observation = parking_store.observe(result, observed_at=parsed_observed_at)
+            return {"recognition": result.to_dict(), **observation}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except (FileNotFoundError, RuntimeError, ImportError) as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    @app.get("/runtime")
+    def runtime_configuration():
+        return {
+            "demo_enabled": settings.enable_demo,
+            "authentication_enabled": bool(settings.api_key),
+            "camera_confirmations": settings.camera_confirmations,
+            "ocr_confidence": settings.ocr_confidence,
+            "enrichment_enabled": settings.enrichment_enabled,
+            "reid_weights_found": settings.reid_weights.is_file(),
+            "vlm_model": settings.vlm_model,
+        }
+
+    @app.get("/ready")
+    def readiness():
+        try:
+            provider.get()
+            parking_store.list_spots()
+            return {"status": "ready", "models_loaded": True}
+        except (FileNotFoundError, RuntimeError, ImportError, sqlite3.Error) as exc:
+            raise HTTPException(503, "Models or database are not ready") from exc
+
+    @app.get("/parking/vehicles/insights")
+    def vehicle_insights(plate: str | None = None, limit: int = 100):
+        try:
+            return intelligence.list(plate=plate, limit=limit)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/parking/vehicles/analyze")
+    def analyze_vehicle(payload: Annotated[bytes, Body(media_type="application/octet-stream")]):
+        try:
+            image = decode_image(payload, max_pixels=settings.max_image_pixels)
+            return intelligence.analyze(image)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except (RuntimeError, ImportError) as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.get("/parking/observations")
+    def observation_history(plate: str | None = None, limit: int = 100):
+        try:
+            return parking_store.observation_history(plate=plate, limit=limit)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/cameras")
+    def list_cameras():
+        return cameras.list()
+
+    @app.post("/cameras", status_code=201)
+    def save_camera(request: CameraRequest):
+        try:
+            source = request.source
+            if source is None:
+                source = cameras.registry.get(request.camera_id).source
+            return cameras.save(
+                CameraConfig(
+                    request.camera_id,
+                    request.name,
+                    request.source_type,
+                    source,
+                    tuple(CameraRegion(r.spot_id, tuple(r.bbox)) for r in request.regions),
+                    request.autostart,
+                )
+            )
+        except (ValueError, sqlite3.IntegrityError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/cameras/{camera_id}/start")
+    def start_camera(camera_id: str):
+        try:
+            return cameras.start(camera_id)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except (FileNotFoundError, RuntimeError, ImportError) as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.post("/cameras/{camera_id}/stop")
+    def stop_camera(camera_id: str):
+        try:
+            return cameras.stop(camera_id)
+        except ValueError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.delete("/cameras/{camera_id}", status_code=204)
+    def delete_camera(camera_id: str):
+        try:
+            cameras.delete(camera_id)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return Response(status_code=204)
+
+    @app.get("/cameras/{camera_id}/snapshot")
+    def camera_snapshot(camera_id: str):
+        try:
+            jpeg = cameras.snapshot(camera_id)
+            if jpeg is None:
+                raise HTTPException(404, "No current camera frame")
+            return Response(jpeg, media_type="image/jpeg")
+        except ValueError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
     return app
-
-
-async def _feed_demo_frames(runtime: PipelineRuntime, fps: float) -> None:
-    """Feed fake frames so WebSocket clients receive events immediately."""
-
-    generator = FakeFrameGenerator()
-    async for frame in generator.stream(fps=fps):
-        await runtime.submit_frame(frame)
 
 
 app = create_app()

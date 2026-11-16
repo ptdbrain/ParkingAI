@@ -37,7 +37,6 @@ local_settings.py
 *.sqlite
 *.sqlite3
 *.duckdb
-edge_parking_demo.db
 
 # Datasets and generated training artifacts
 dataset/*
@@ -68,6 +67,7 @@ artifacts/
 logs/
 tmp/
 temp/
+.tmp/
 *.tmp
 *.tmp.drivedownload/
 *.tmp.driveupload/
@@ -83,3 +83,11 @@ Thumbs.db
 .cache/
 .codex
 .codex/
+
+# Frontend test dependencies
+node_modules/
+
+# Version-specific environments, media and container secrets
+.venv-*/
+videos/
+backups/

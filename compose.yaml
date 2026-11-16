@@ -1,0 +1,45 @@
+services:
+  parking:
+    build: .
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      PARKING_API_KEY: ${PARKING_API_KEY:?Set PARKING_API_KEY in .env}
+      PARKING_ENABLE_DEMO: "false"
+      ANPR_DEVICE: ${ANPR_DEVICE:-cpu}
+      ANPR_OCR_CONFIDENCE: ${ANPR_OCR_CONFIDENCE:-0.7}
+      CAMERA_CONFIRMATIONS: ${CAMERA_CONFIRMATIONS:-3}
+      VLM_URL: http://ollama:11434
+      VLM_MODEL: ${VLM_MODEL:-qwen3-vl:4b-instruct}
+      VLM_TIMEOUT: ${VLM_TIMEOUT:-60}
+    volumes:
+      - parking-data:/data
+      - ./models:/models:ro
+      - ./videos:/videos:ro
+    stop_grace_period: 70s
+  ollama:
+    image: ollama/ollama:latest
+    profiles: [vlm]
+    restart: unless-stopped
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: [CMD, ollama, list]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+  ollama-pull:
+    image: ollama/ollama:latest
+    profiles: [setup]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: [ollama, pull]
+    command: ["${VLM_MODEL:-qwen3-vl:4b-instruct}"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+volumes:
+  parking-data:
+  ollama-models:

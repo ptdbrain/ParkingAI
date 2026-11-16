@@ -1,198 +1,251 @@
-# Edge AI Vision-Language IoT Parking System
+# Vietnamese License Plate Detection and OCR
 
-Production-like scaffold for an edge-first parking system. The code runs with mock inference on a CPU-only Ubuntu laptop and is structured so real YOLO, OCR, Re-ID, VLM, MySQL, and FAISS components can be swapped in without coupling them to FastAPI.
+Phần AI nhận diện biển số gồm hai bước:
 
-## Architecture
+1. YOLO11n phát hiện vị trí biển số trong ảnh.
+2. CRNN-BiLSTM-CTC đọc chuỗi ký tự từ từng ảnh biển số đã cắt.
 
-Data flow:
+Phần quản lý bãi đỗ gồm SQLite, dashboard, hợp đồng, cảnh báo, thu phí và camera RTSP/HTTP/webcam/video.
+Re-ID dùng OSNet ONNX; VLM dùng Qwen3-VL qua Ollama, chạy riêng với luồng nhận diện và thu phí.
 
-`Camera/RTSP -> frame_queue -> AI worker queues -> YOLO/OCR/ReID/VLM workers -> event_queue -> FastAPI WebSocket + REST services -> MySQL + dashboard`
-
-The FastAPI backend does not call model code directly. It owns API, database, and WebSocket concerns. The AI runtime owns frame routing and event production. Communication happens through bounded `asyncio.Queue` instances to protect low-resource hardware from memory growth.
-
-## Project Structure
-
-- `app/ai`: async pipeline runtime and worker implementations.
-- `app/core`: frame and event schema objects shared across layers.
-- `app/backend`: FastAPI API routes and dependency injection.
-- `app/db`: SQLAlchemy async models, schemas, sessions, repositories.
-- `app/services`: business logic layer.
-- `app/vector`: FAISS vector search wrapper with a pure-Python fallback.
-- `models`: exported model artifact folders.
-- `dataset`: curated dataset and calibration-frame area.
-- `training`: export and quantization scripts.
-- `frontend`: small WebSocket dashboard prototype.
-- `tests`: behavior tests for schema and pipeline.
-- `scripts`: runnable demo and API entrypoints.
-
-## Event Format
-
-Every AI worker emits this schema:
-
-```json
-{
-  "frame_id": 1,
-  "timestamp": "2026-04-28T10:00:00+00:00",
-  "type": "car",
-  "bbox": [40, 80, 220, 260],
-  "confidence": 0.91,
-  "image_crop": "frame-1:crop-40-80-220-260",
-  "plate_text": "51A12345",
-  "embedding": [0.01, 0.02]
-}
-```
-
-`type` is strictly one of `car`, `slot`, `fire`, or `anomaly`.
-
-VLM anomaly events additionally include `description`, `model_backend`, `vlm_label`, and `vlm_prompt` so the dashboard can show why an anomaly was raised.
-
-## Run Locally
-
-Create a lightweight environment:
+## Chạy hệ thống hoàn chỉnh
 
 ```bash
-cd edge_parking_system
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-```
-
-Or update the conda environment used for this project:
-
-```bash
-conda env update -n eps -f environment.yml
-conda activate eps
-```
-
-For development checks, install the dev tools as well:
-
-```bash
-pip install -r requirements-dev.txt
-```
-
-Real inference dependencies are intentionally separate because they are much heavier:
-
-```bash
-pip install -r requirements-inference.txt
-```
-
-Run the mock AI pipeline:
-
-```bash
-python scripts/run_pipeline_demo.py
-```
-
-Start the API and live event feed:
-
-```bash
+python3.12 scripts/bootstrap.py --inference --dev
+source .venv-parking/bin/activate
+# Tạo .env từ .env.example nếu chưa có; đặt đường dẫn hai checkpoint và PARKING_API_KEY.
+python scripts/setup_reid.py
+ollama pull qwen3-vl:4b-instruct
 python scripts/run_api.py
 ```
 
-Open `frontend/index.html` in a browser. It connects to `ws://localhost:8000/ws/live`.
+Dịch vụ Ollama cần đang chạy. Mở `http://127.0.0.1:8000/dashboard/`, nhập khóa API,
+tạo vị trí/hợp đồng rồi cấu hình camera và vùng xe. `.venv-parking` dùng Python 3.12,
+không thay môi trường `.venv` cũ. Xem [hướng dẫn vận hành](docs/OPERATIONS.md) cho
+Docker, cấu hình camera, Re-ID/VLM, API, sao lưu và kiểm tra runtime.
 
-## Inference Modes
+Các lệnh chuẩn bị dữ liệu/huấn luyện dưới đây dành cho việc tái huấn luyện;
+không cần chạy lại khi đã có hai checkpoint ANPR hoạt động.
 
-The default mode is mock inference:
+## Luồng xử lý
 
-```bash
-PARKING_INFERENCE_MODE=mock
+```text
+Ảnh BGR
+  -> YOLO11n
+  -> bbox biển số
+  -> crop + padding
+  -> grayscale + resize/pad 32x160
+  -> CNN
+  -> chuỗi đặc trưng theo chiều ngang
+  -> BiLSTM
+  -> Linear + CTC greedy decoder
+  -> biển số và confidence
 ```
 
-Mock mode keeps tests, demos, and the API runnable without downloaded OCR/model artifacts. Set `PARKING_INFERENCE_MODE=real` only after installing the optional inference dependencies and placing model artifacts under `models/`.
+## Cấu trúc chính
 
-## Database
+- `app/pipeline.py`: ghép detector và OCR.
+- `app/detector.py`: adapter YOLO11n.
+- `app/recognizer.py`: tiền xử lý và adapter CRNN.
+- `training/train_detector.py`: fine-tune detector một lớp `license_plate`.
+- `training/ocr_model.py`: kiến trúc CRNN.
+- `training/train_ocr.py`: train, validation và lưu checkpoint OCR.
+- `scripts/prepare_plate_dataset.py`: remap dataset detection về một lớp.
+- `scripts/build_ocr_crops.py`: tạo crop OCR chỉ từ nhãn toàn biển hợp lệ.
+- `scripts/predict.py`: nhận diện một ảnh và lưu ảnh đánh dấu.
+- `app/main.py`: FastAPI `/health` và `/recognize`.
+- `docs/PROJECT_INTERVIEW.md`: mô tả chi tiết theo dạng phỏng vấn.
 
-The default database URL uses SQLite so the demo starts without MySQL:
+## Môi trường conda eps
 
-```bash
-PARKING_DATABASE_URL=sqlite+aiosqlite:///./edge_parking_demo.db
+```powershell
+conda activate eps
+python -m pip install -r requirements-dev.txt
+python -m pip install -r requirements-inference.txt
 ```
 
-For production MySQL:
+Cài `requirements-inference.txt` trước khi train hoặc chạy suy luận AI. Dashboard mô phỏng không cần các thư viện này.
 
-```bash
-PARKING_DATABASE_URL=mysql+asyncmy://parking_user:parking_pass@127.0.0.1:3306/parking
+## Chuẩn bị dữ liệu
+
+Dataset detection cũ có ba lớp. Lệnh sau chỉ giữ class id `2` là `license_plate` và remap thành class `0`:
+
+```powershell
+python scripts/prepare_plate_dataset.py `
+  --source dataset/processed/detection `
+  --output dataset/processed/anpr_detection `
+  --source-class-id 2
 ```
 
-Apply migrations for managed databases:
+Kết quả thực tế hiện tại:
 
-```bash
-alembic upgrade head
+```text
+images=3492
+plate_boxes=3431
+negative_images=74
+ignored_boxes=980
 ```
 
-Seed demo data:
+Tạo crop OCR, chỉ nhận chuỗi đầy đủ từ 7 đến 10 ký tự:
 
-```bash
-python database/seed_demo.py
+```powershell
+python scripts/build_ocr_crops.py `
+  --manifest dataset/processed/ocr/ocr_manifest.csv `
+  --output dataset/processed/anpr_ocr `
+  --min-text-length 7 `
+  --max-text-length 10
 ```
 
-## CPU Optimization Notes
+Kết quả hiện tại:
 
-- Keep one process and one worker per model family on old laptops.
-- Use queue sizes from `PARKING_QUEUE_MAX_SIZE` to bound memory.
-- Run VLM only on sampled frames or detector-triggered crops.
-- Prefer YOLO nano/small models exported to INT8 ONNX/OpenVINO.
-- Use FAISS CPU for Re-ID first; Milvus is unnecessary unless you outgrow local search.
-
-## OCR Training
-
-Generate license plate crops from the prepared OCR manifest:
-
-```bash
-python scripts/build_ocr_crops.py --manifest dataset/processed/ocr/ocr_manifest.csv --output-root dataset/processed/ocr
+```text
+train=119
+val=15
+test=8
+skipped_incomplete_labels=2980
 ```
 
-Train the compact CRNN/CTC OCR model:
+`142` crop là quá ít để khẳng định OCR tổng quát tốt. Cần bổ sung tối thiểu vài nghìn biển số được gán nhãn đầy đủ.
 
-```bash
-python training/train_easyocr.py \
-  --manifest dataset/processed/ocr/ocr_crops_manifest.csv \
-  --train_data dataset/processed/ocr/crops/train \
-  --valid_data dataset/processed/ocr/crops/val \
-  --output_dir models/ocr \
-  --epochs 50 \
-  --batch_size 32 \
-  --device auto
+## Huấn luyện detector
+
+GPU:
+
+```powershell
+python training/train_detector.py `
+  --data dataset/processed/anpr_detection/data.yaml `
+  --base-model yolo11n.pt `
+  --epochs 100 `
+  --imgsz 640 `
+  --batch-size 16 `
+  --device 0
 ```
 
-The best checkpoint is written to `models/ocr/crnn_ocr_best.pt`; the latest epoch is written to `models/ocr/crnn_ocr_last.pt`.
+CPU:
 
-## VLM Runtime
-
-The VLM worker now runs through a replaceable adapter contract. The default backend is deterministic mock inference, so the pipeline stays runnable while you prepare a real local VLM:
-
-```bash
-VLM_ENABLED=true
-VLM_BACKEND=mock
-VLM_FRAME_SAMPLE_INTERVAL=1
-VLM_CONFIDENCE_THRESHOLD=0.50
-VLM_PROMPT="Detect parking anomalies, loitering, or parking outside lines."
+```powershell
+python training/train_detector.py --batch-size 4 --workers 0 --device cpu
 ```
 
-Set `VLM_FRAME_SAMPLE_INTERVAL` above `1` on low-end hardware to reduce VLM calls. Real Moondream2 or Florence-2 support should be added as a new adapter in `app/ai/vlm.py`, then selected through `VLM_BACKEND`.
+Output:
 
-## Extension Points
+- `models/detector/best.pt`
+- `models/detector/metrics.json`
+- `runs/detector/yolo11n_license_plate/`
 
-- Replace `YOLOWorker.detect` with ONNX Runtime or OpenVINO inference.
-- Run `OCRWorker` in `real` mode with EasyOCR, PaddleOCR, or a compact ONNX OCR model.
-- Generate OCR training crops from the prepared manifest with `python scripts/build_ocr_crops.py`.
-- Replace `ReIDWorker.extract_embedding` with a real ResNet18/ViT embedding model.
-- Add a quantized Moondream2 or Florence-2 adapter behind the VLM adapter contract in `app/ai/vlm.py`.
-- Use Alembic migrations from `database/migrations` before deployment.
+## Huấn luyện OCR
 
-## Artifact Policy
-
-Large datasets, training runs, and checkpoints are intentionally ignored by git. Keep generated artifacts in one of these locations and document the exact source:
-
-- `dataset/processed/` for prepared local data.
-- `runs/` for local training output.
-- `models/` for exported runtime artifacts.
-- External storage such as Git LFS, Drive, S3, or a model registry for anything teammates need to reproduce.
-
-## Tests
-
-```bash
-pytest
+```powershell
+python training/train_ocr.py `
+  --manifest dataset/processed/anpr_ocr/manifest.csv `
+  --output-dir models/ocr `
+  --epochs 50 `
+  --batch-size 32 `
+  --device cuda
 ```
 
-The tests validate the strict event schema and the mock async pipeline.
+Output:
+
+- `models/ocr/crnn_best.pt`
+- `models/ocr/crnn_last.pt`
+- `models/ocr/metrics.json`
+
+Checkpoint tốt nhất được chọn theo thứ tự: exact plate accuracy, character accuracy, rồi validation loss.
+
+## Chạy nhận diện
+
+```powershell
+python scripts/predict.py `
+  --source path/to/image.jpg `
+  --output outputs/result.jpg
+```
+
+## Chạy API
+
+```powershell
+python scripts/run_api.py
+```
+
+Gửi ảnh bằng PowerShell:
+
+```powershell
+curl.exe -X POST http://127.0.0.1:8000/recognize `
+  -H "Content-Type: application/octet-stream" `
+  --data-binary "@path/to/image.jpg"
+```
+
+## Quản lý vị trí, cảnh báo và thu phí
+
+Các vị trí được lưu bền vững trong SQLite (mặc định `parking.sqlite3`, đổi bằng
+`PARKING_DATABASE_PATH`). `bbox` là tọa độ `[x1, y1, x2, y2]` của vị trí trong
+khung hình camera:
+
+```bash
+curl -X POST http://127.0.0.1:8000/parking/spots \
+  -H 'Content-Type: application/json' \
+  -d '{"spot_id":"A-01","name":"A01","bbox":[0,0,200,200],"ownership_status":"rented","hourly_rate":10000}'
+curl -X PUT http://127.0.0.1:8000/parking/spots/A-01/vehicle \
+  -H 'Content-Type: application/json' \
+  -d '{"plate":"30A12345","vehicle_make":"Toyota"}'
+```
+
+Gửi ảnh camera tới `POST /parking/observe` với `Content-Type:
+application/octet-stream`. Hệ thống chạy ANPR, ghép tâm biển số với `bbox` vị
+trí, bắt đầu phiên nếu đúng xe, hoặc trả về `wrong_vehicle`/
+`unauthorized_vehicle` nếu đỗ sai. Kết thúc phiên bằng
+`POST /parking/spots/A-01/checkout`; kết quả gồm thời lượng giây và tiền phí,
+tính theo giờ và làm tròn lên (giờ đầu tiên là mức tối thiểu).
+Tra cứu cảnh báo chưa xử lý bằng `GET /parking/alerts?unresolved_only=true`.
+
+## Dashboard mô phỏng, hợp đồng và báo cáo
+
+Mở `http://127.0.0.1:8000/dashboard/` để xem bản đồ mô phỏng. Nhấn **Tạo dữ
+liệu mẫu** để tạo sáu vị trí, trong đó có vị trí trống, vị trí đã thuê và vị
+trí đã mua. Mỗi ô có thể mô phỏng xe đúng, xe đỗ sai và checkout; checkout chốt phí giờ; thanh toán được ghi nhận riêng từ tab **Phiên đỗ & hóa đơn**.
+
+Các API bổ sung:
+
+- `GET /parking/dashboard`: tổng quan, trạng thái vị trí, cảnh báo và doanh thu.
+- `GET|POST /parking/contracts`: quản lý hợp đồng mua/thuê và xe gắn với hợp đồng.
+- `GET /parking/sessions`: lịch sử hoặc phiên đang đỗ.
+- `POST /parking/payments`: ghi nhận thanh toán sau checkout.
+- `GET /parking/reports/revenue`: báo cáo số khoản thanh toán và tổng tiền theo ngày.
+- `POST /parking/demo/seed` và `POST /parking/demo/observe`: tạo dữ liệu/mô phỏng ANPR không cần camera.
+
+Ví dụ chạy bản mô phỏng:
+
+```bash
+python scripts/run_api.py
+# mở http://127.0.0.1:8000/dashboard/
+```
+
+## Accuracy
+
+Accuracy phải được đo trên tập kiểm thử độc lập; các test nghiệp vụ không đo chất lượng model. Sau khi đánh giá checkpoint:
+
+- Detector: đọc `precision`, `recall`, `map50`, `map50_95` trong `models/detector/metrics.json`.
+- OCR: đọc `exact_match_accuracy` và `character_accuracy` trong `models/ocr/metrics.json`.
+- End-to-end: chỉ tính đúng khi detector tìm đúng biển và OCR đọc đúng toàn bộ chuỗi.
+
+Không được dùng mAP COCO của YOLO11n làm accuracy của dự án biển số.
+
+## Kiểm tra code
+
+```powershell
+python -m pytest -q
+python -m ruff check .
+```
+
+
+## Chạy mô phỏng không cần checkpoint
+
+```bash
+python -m venv .venv
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
+python -m pip install -r requirements-dashboard.txt
+python scripts/run_api.py
+```
+
+Mở http://127.0.0.1:8000/dashboard/ rồi chọn **Tạo dữ liệu mẫu**. Dùng Python
+3.12 như `environment.yml`; dashboard cũng chạy độc lập trên Python 3.14.
+Xem [hướng dẫn kiểm thử mô phỏng](docs/PARKING_DEMO.md) để thử đầy đủ nghiệp vụ.

@@ -1,0 +1,17 @@
+.git
+.venv*
+.env
+.env.*
+!.env.example
+**/__pycache__
+**/node_modules
+dataset
+datasets
+models
+runs
+outputs
+videos
+*.sqlite*
+*.db
+.pytest_cache
+.ruff_cache

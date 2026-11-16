@@ -1,10 +1,13 @@
-# Model Artifacts
+# Model artifacts
 
-Place exported CPU-friendly artifacts here:
+Generated checkpoints are ignored by Git.
 
-- `yolo/`: INT8 ONNX or OpenVINO YOLO detector for cars, slots, fire, and smoke.
-- `ocr/`: lightweight plate detector/recognizer artifacts.
-- `reid/`: ResNet18-style vehicle embedding checkpoint.
-- `vlm/`: quantized lightweight VLM artifacts.
+- `models/detector/best.pt`: YOLO11n license plate detector.
+- `models/detector/metrics.json`: detector test metrics.
+- `models/ocr/crnn_best.pt`: CRNN-BiLSTM-CTC OCR checkpoint.
+- `models/ocr/metrics.json`: OCR validation history and best metrics.
 
-The checked-in application uses mock inference so the project is runnable before model export.
+- `models/reid/vehicle-reid-0001.onnx`: optional OSNet vehicle appearance model, installed with `python scripts/setup_reid.py`.
+
+Re-ID model provenance, checksum and license: [Open Model Zoo](https://github.com/openvinotoolkit/open_model_zoo/tree/master/models/public/vehicle-reid-0001).
+VLM runs in Ollama; setup and operating instructions are in [OPERATIONS.md](../docs/OPERATIONS.md).
