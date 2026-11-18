@@ -15,15 +15,18 @@ def main() -> None:
     import uvicorn
     from dotenv import load_dotenv
 
-    load_dotenv(ROOT / ".env", override=False)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host", default=os.getenv("PARKING_HOST", "127.0.0.1"))
-    parser.add_argument("--port", type=int, default=int(os.getenv("PARKING_PORT", "8000")))
+    parser.add_argument("--env-file", type=Path, default=ROOT / ".env")
+    parser.add_argument("--host", default=None)
+    parser.add_argument("--port", type=int, default=None)
     parser.add_argument("--log-level", choices=["debug", "info", "warning", "error"], default="info")
     args = parser.parse_args()
+    load_dotenv(args.env_file.resolve(), override=False)
+    host = args.host or os.getenv("PARKING_HOST", "127.0.0.1")
+    port = args.port if args.port is not None else int(os.getenv("PARKING_PORT", "8000"))
     os.chdir(ROOT)
     logging.basicConfig(level=args.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    uvicorn.run("app.main:app", host=args.host, port=args.port, log_level=args.log_level, workers=1)
+    uvicorn.run("app.main:app", host=host, port=port, log_level=args.log_level, workers=1)
 
 
 if __name__ == "__main__":

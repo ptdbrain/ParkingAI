@@ -1,5 +1,6 @@
 import io
 import json
+import time
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -187,3 +188,61 @@ def test_ollama_round_trip_over_real_http(tmp_path):
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def wait_for_processed(service, count):
+    deadline = time.monotonic() + 2
+    while service.status()["processed"] < count and time.monotonic() < deadline:
+        time.sleep(0.005)
+    assert service.status()["processed"] == count
+
+
+def test_enrichment_suppresses_repeats_but_allows_changed_plate_and_returning_vehicle(tmp_path):
+    service = VehicleIntelligence(ParkingStore(tmp_path / "dedup.db"), Settings(), FakeReIdentifier(), FakeDescriber())
+    image = np.zeros((100, 80, 3), np.uint8)
+    service.start()
+    try:
+        assert service.submit(image, camera_id="north", spot_id="A", plate="30a-12345")
+        wait_for_processed(service, 1)
+        for _ in range(20):
+            assert not service.submit(image, camera_id="north", spot_id="A", plate="30A12345")
+        assert service.submit(image, camera_id="north", spot_id="A", plate="30A99999")
+        wait_for_processed(service, 2)
+        service.forget_region("north", "A")
+        assert service.submit(image, camera_id="north", spot_id="A", plate="30A99999")
+        wait_for_processed(service, 3)
+        assert service.status()["suppressed"] >= 20
+        assert len(service.list()) == 3
+    finally:
+        service.shutdown()
+
+
+def test_unknown_plate_appearance_change_can_trigger_fresh_analysis(tmp_path):
+    service = VehicleIntelligence(
+        ParkingStore(tmp_path / "unknown.db"), Settings(), FakeReIdentifier(), FakeDescriber()
+    )
+    service.start()
+    try:
+        image = np.zeros((30, 20, 3), np.uint8)
+        assert service.submit(image, camera_id="north", spot_id="A", plate=None)
+        wait_for_processed(service, 1)
+        assert not service.submit(image, camera_id="north", spot_id="A", plate=None)
+        assert service.submit(np.full_like(image, 255), camera_id="north", spot_id="A", plate=None)
+        wait_for_processed(service, 2)
+    finally:
+        service.shutdown()
+
+
+def test_enrichment_queue_is_bounded_and_shutdown_releases_discarded_work(tmp_path):
+    service = VehicleIntelligence(ParkingStore(tmp_path / "queue.db"), Settings(), FakeReIdentifier(), FakeDescriber())
+    image = np.zeros((1000, 20, 3), np.uint8)
+    for i in range(16):
+        assert service.submit(image, camera_id="north", spot_id=str(i), plate=None)
+    assert not service.submit(image, camera_id="north", spot_id="overflow", plate=None)
+    assert service.status()["queued"] == 16
+    assert service.status()["queue_full"] == 1
+    queued_image = service._queue.queue[0][0]
+    assert max(queued_image.shape[:2]) == service.settings.vlm_max_image_size
+    service.shutdown()
+    assert service.status()["queued"] == service.status()["pending"] == 0
+    assert service.submit(image, camera_id="north", spot_id="0", plate=None)

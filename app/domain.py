@@ -10,6 +10,13 @@ class PlateDetection:
 
 
 @dataclass(frozen=True, slots=True)
+class VehicleDetection:
+    bbox: list[int]
+    confidence: float
+    kind: str
+
+
+@dataclass(frozen=True, slots=True)
 class OCRResult:
     text: str
     confidence: float
@@ -31,6 +38,8 @@ class ANPRResult:
     image_height: int
     processing_ms: float
     plates: list[PlateRecognition]
+    # None means occupancy was not evaluated; [] means it was evaluated and no vehicle was found.
+    vehicles: list[VehicleDetection] | None = None
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)

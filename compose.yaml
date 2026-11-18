@@ -11,13 +11,19 @@ services:
       ANPR_DEVICE: ${ANPR_DEVICE:-cpu}
       ANPR_OCR_CONFIDENCE: ${ANPR_OCR_CONFIDENCE:-0.7}
       CAMERA_CONFIRMATIONS: ${CAMERA_CONFIRMATIONS:-3}
+      CAMERA_EMPTY_CONFIRMATIONS: ${CAMERA_EMPTY_CONFIRMATIONS:-5}
+      VEHICLE_DETECTION_CONFIDENCE: ${VEHICLE_DETECTION_CONFIDENCE:-0.35}
+      VEHICLE_ENRICHMENT_COOLDOWN: ${VEHICLE_ENRICHMENT_COOLDOWN:-300}
       VLM_URL: http://ollama:11434
       VLM_MODEL: ${VLM_MODEL:-qwen3-vl:4b-instruct}
       VLM_TIMEOUT: ${VLM_TIMEOUT:-60}
+      VLM_MAX_IMAGE_SIZE: ${VLM_MAX_IMAGE_SIZE:-512}
     volumes:
       - parking-data:/data
       - ./models:/models:ro
       - ./videos:/videos:ro
+      - ./datasets:/datasets:ro
+      - review-media:/review-media
     stop_grace_period: 70s
   ollama:
     image: ollama/ollama:latest
@@ -43,3 +49,4 @@ services:
 volumes:
   parking-data:
   ollama-models:
+  review-media:

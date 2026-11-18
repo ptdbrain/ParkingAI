@@ -1,11 +1,18 @@
 from __future__ import annotations
 
+import logging
 from time import perf_counter
 from typing import Protocol
 
 import numpy as np
 
-from app.domain import ANPRResult, OCRResult, PlateDetection, PlateRecognition
+from app.domain import ANPRResult, OCRResult, PlateDetection, PlateRecognition, VehicleDetection
+
+logger = logging.getLogger(__name__)
+
+
+class VehicleDetector(Protocol):
+    def detect(self, image: np.ndarray) -> list[VehicleDetection]: ...
 
 
 class PlateDetector(Protocol):
@@ -31,12 +38,15 @@ class ANPRPipeline:
         recognizer: PlateRecognizer,
         *,
         crop_padding_ratio: float = 0.05,
+        vehicle_detector: VehicleDetector | None = None,
     ) -> None:
         if crop_padding_ratio < 0:
             raise ValueError("crop_padding_ratio must be non-negative")
         self.detector = detector
         self.recognizer = recognizer
         self.crop_padding_ratio = crop_padding_ratio
+        self.vehicle_detector = vehicle_detector
+        self._vehicle_error_reported = False
 
     def recognize(self, image: np.ndarray) -> ANPRResult:
         if image.ndim not in {2, 3}:
@@ -72,11 +82,27 @@ class ANPRPipeline:
                 )
             )
 
+        vehicles = None
+        if self.vehicle_detector is not None:
+            try:
+                vehicles = []
+                for vehicle in self.vehicle_detector.detect(image):
+                    bbox = _clamp_bbox(vehicle.bbox, image_width, image_height)
+                    if bbox is None or not 0 <= vehicle.confidence <= 1:
+                        raise ValueError("Invalid vehicle detection")
+                    vehicles.append(VehicleDetection(bbox, vehicle.confidence, vehicle.kind))
+                self._vehicle_error_reported = False
+            except Exception:
+                vehicles = None
+                if not self._vehicle_error_reported:
+                    logger.exception("Vehicle presence unavailable; empty spots cannot be confirmed")
+                    self._vehicle_error_reported = True
         return ANPRResult(
             image_width=image_width,
             image_height=image_height,
             processing_ms=round((perf_counter() - started_at) * 1000, 3),
             plates=plates,
+            vehicles=vehicles,
         )
 
 

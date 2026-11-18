@@ -120,7 +120,7 @@ def test_blank_observation_does_not_charge_or_checkout_automatically(store):
 
     store.simulate_observation("A")
     store.observe(ANPRResult(image_width=200, image_height=200, processing_ms=0, plates=[]))
-    assert store.dashboard_spots()[0]["status"] == "empty"
+    assert store.dashboard_spots()[0]["status"] == "unknown"
     assert store.active_session("A") is not None
 
 

@@ -91,3 +91,7 @@ node_modules/
 .venv-*/
 videos/
 backups/
+
+# Downloaded public experiment models and Ollama blob store
+models/public/
+models/ollama/

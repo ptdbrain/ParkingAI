@@ -3,8 +3,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+import pytest
 
-from app.detector import UltralyticsPlateDetector
+from app.detector import UltralyticsPlateDetector, UltralyticsVehicleDetector
 
 
 class ArrayValue:
@@ -54,3 +55,26 @@ def test_ultralytics_detector_converts_predictions_to_domain_objects() -> None:
     assert model.calls[0]["conf"] == 0.3
     assert model.calls[0]["imgsz"] == 640
     assert model.calls[0]["device"] == "cpu"
+
+
+def test_vehicle_detector_rejects_plate_weights_and_only_requests_coco_vehicles(monkeypatch):
+    model = FakeYOLOModel()
+    model.names = {0: "license_plate"}
+    with pytest.raises(ValueError, match="COCO"):
+        UltralyticsVehicleDetector(Path("unused.pt"), model=model)
+    model.names = {2: "car", 3: "motorcycle", 5: "bus", 7: "truck"}
+    monkeypatch.setattr(FakeBoxes, "cls", ArrayValue([3]), raising=False)
+    detector = UltralyticsVehicleDetector(Path("unused.pt"), model=model)
+    result = detector.detect(np.zeros((80, 120, 3), np.uint8))
+    assert result[0].kind == "motorcycle"
+    assert set(model.calls[0]["classes"]) == {2, 3, 5, 7}
+
+
+@pytest.mark.parametrize("output", [[], [object()]])
+def test_missing_vehicle_model_output_cannot_be_interpreted_as_empty(output):
+    model = FakeYOLOModel()
+    model.names = {2: "car", 3: "motorcycle", 5: "bus", 7: "truck"}
+    model.predict = lambda **kwargs: output
+    detector = UltralyticsVehicleDetector(Path("unused.pt"), model=model)
+    with pytest.raises(RuntimeError, match="no detection result"):
+        detector.detect(np.zeros((80, 120, 3), np.uint8))

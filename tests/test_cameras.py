@@ -6,7 +6,7 @@ import pytest
 
 from app.cameras import CameraConfig, CameraRegion, CameraService
 from app.config import Settings
-from app.domain import ANPRResult, PlateRecognition
+from app.domain import ANPRResult, PlateRecognition, VehicleDetection
 from app.main import PipelineProvider
 from app.parking import ParkingStore
 
@@ -209,3 +209,80 @@ def test_disconnected_stream_reconnects_without_touching_other_spots(setup):
         assert store.dashboard_spots()[1]["status"] == "occupied"
     finally:
         service.stop(config.camera_id)
+
+
+def test_vehicle_without_plate_never_becomes_empty_or_starts_billing(setup):
+    store, service, config = setup
+    frame = ANPRResult(640, 480, 1, [], [VehicleDetection([100, 100, 400, 400], 0.9, "car")])
+    streaks = {}
+    for _ in range(10):
+        service._observe(config, frame, streaks)
+        assert store.dashboard_spots()[0]["status"] != "empty"
+    assert store.dashboard_spots()[0]["status"] == "vehicle_present"
+    assert not store.list_sessions() and not store.list_alerts()
+
+
+def test_absence_requires_consecutive_vehicle_checks_and_preserves_session(setup):
+    store, service, config = setup
+    store.simulate_observation("A")
+    session = store.active_session("A")
+    empty = ANPRResult(640, 480, 1, [], [])
+    vehicle = replace(empty, vehicles=[VehicleDetection([100, 100, 400, 400], 0.9, "car")])
+    streaks = {}
+    for _ in range(service.settings.camera_empty_confirmations - 1):
+        service._observe(config, empty, streaks)
+        assert store.dashboard_spots()[0]["status"] != "empty"
+    service._observe(config, vehicle, streaks)
+    for _ in range(service.settings.camera_empty_confirmations - 1):
+        service._observe(config, empty, streaks)
+        assert store.dashboard_spots()[0]["status"] != "empty"
+    service._observe(config, empty, streaks)
+    assert store.dashboard_spots()[0]["status"] == "empty"
+    assert store.active_session("A")["id"] == session["id"]
+    service._observe(config, vehicle, streaks)
+    assert store.dashboard_spots()[0]["status"] == "unknown"
+    assert store.revenue_report()["paid_amount"] == 0
+
+
+def test_unknown_occupancy_is_not_absence_and_upload_maps_only_its_camera(setup):
+    store, service, config = setup
+    store.simulate_observation("B")
+    streaks = {}
+    for _ in range(10):
+        service._observe(config, ANPRResult(640, 480, 1, [], None), streaks)
+    assert store.dashboard_spots()[0]["status"] == "unknown"
+    frame = ANPRResult(640, 480, 1, [], [VehicleDetection([100, 100, 400, 400], 0.9, "car")])
+    service.observe_upload(config, frame)
+    assert [s["status"] for s in store.dashboard_spots()] == ["vehicle_present", "occupied"]
+
+
+def test_vehicle_outside_roi_does_not_occupy_adjacent_spot(setup):
+    store, service, config = setup
+    config = replace(config, regions=(CameraRegion("A", (0, 0, 0.4, 1)),))
+    frame = ANPRResult(640, 480, 1, [], [VehicleDetection([400, 100, 600, 400], 0.9, "car")])
+    service.observe_upload(config, frame)
+    assert store.dashboard_spots()[0]["status"] == "empty"
+
+
+def test_restarted_callers_share_one_model_thread_and_provider_can_reopen(setup):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    _, service, _ = setup
+    calls = []
+
+    class RecordingPipeline:
+        def recognize(self, image):
+            calls.append(threading.current_thread().name)
+            return result()
+
+    provider = service.provider
+    provider._pipeline = RecordingPipeline()
+    try:
+        with ThreadPoolExecutor(max_workers=4) as callers:
+            list(callers.map(provider.recognize, [np.zeros((20, 20, 3), np.uint8)] * 8))
+        assert len(set(calls)) == 1 and calls[0].startswith("parking-inference")
+        provider.close()
+        assert provider.recognize(np.zeros((20, 20, 3), np.uint8)).plates
+    finally:
+        provider.close()

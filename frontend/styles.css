@@ -23,8 +23,20 @@ nav { margin-bottom:20px; } .view[hidden] { display:none; } #message { min-heigh
 .region-row { justify-content:space-between; align-items:center; margin:6px 0; }
 .spot-card.unknown { border-color:#e5b950; background:#fffaf0; }
 .spot-card.unknown .status { background:#ffe7aa; color:#765400; }
+.spot-card.vehicle_present { border-color:#e5b950; background:#fffaf0; }
+.spot-card.vehicle_present .status { background:#ffe7aa; color:#765400; }
 .simulation-button[hidden] { display:none; }
 button:disabled { opacity:.5; cursor:wait; }
 .layout { align-items:start; }
 .contract-form input[type="checkbox"] { width:auto; margin-right:8px; }
 #tabs button[aria-pressed="true"] { background:#172d4d; color:white; }
+.review-layout { display:grid;grid-template-columns:minmax(180px,260px) minmax(0,1fr);gap:24px; }
+.review-samples { display:grid;gap:7px;max-height:640px;overflow:auto;margin-bottom:12px; }
+.review-samples button { text-align:left;overflow-wrap:anywhere; }
+.review-samples button[aria-pressed="true"] { background:#172d4d;color:white; }
+.review-images { display:grid;grid-template-columns:1fr 1fr;gap:16px; }
+.review-images figure { margin:0;min-width:0; }
+.review-images img { width:100%;max-height:380px;object-fit:contain;background:#eff3f8;border:1px solid #dce5ef; }
+.review-images figcaption { font-size:.85rem;margin-bottom:8px;color:#5e6b82; }
+textarea { width:100%;box-sizing:border-box;font:inherit;border:1px solid #dce5ef;border-radius:6px;padding:8px; }
+@media(max-width:700px) { .review-layout,.review-images { grid-template-columns:1fr; } .review-samples { max-height:180px; } }

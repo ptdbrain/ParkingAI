@@ -15,5 +15,7 @@ jobs:
       - run: python -m pytest -q
       - run: python -m ruff check .
       - run: node --check frontend/app.js
+      - run: node --check frontend/ocr-review.js
+      - run: node --check frontend/runtime-ui.js
       - run: npm ci --prefix frontend
       - run: python scripts/test_dashboard_dom.py

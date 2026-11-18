@@ -5,7 +5,7 @@ from typing import Any
 
 import numpy as np
 
-from app.domain import PlateDetection
+from app.domain import PlateDetection, VehicleDetection
 
 
 class UltralyticsPlateDetector:
@@ -70,3 +70,37 @@ class UltralyticsPlateDetector:
 
 def _normalize_device(device: str) -> str:
     return "" if device == "auto" else device
+
+
+class UltralyticsVehicleDetector(UltralyticsPlateDetector):
+    """COCO vehicle presence, independent of plate visibility and vehicle identity."""
+
+    backend_name = "ultralytics-coco-vehicle"
+    classes = {2: "car", 3: "motorcycle", 5: "bus", 7: "truck"}
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        if any(self.model.names.get(index) != name for index, name in self.classes.items()):
+            raise ValueError("Vehicle detector requires COCO car/motorcycle/bus/truck class names")
+
+    def detect(self, image: np.ndarray) -> list[VehicleDetection]:
+        results = self.model.predict(
+            source=image, conf=self.confidence_threshold, imgsz=self.image_size, device=self.device,
+            classes=list(self.classes), verbose=False,
+        )
+        if len(results) != 1 or getattr(results[0], "boxes", None) is None:
+            raise RuntimeError("Vehicle model returned no detection result")
+        detections = []
+        for result in results:
+            boxes = getattr(result, "boxes", None)
+            if boxes is None:
+                continue
+            for bbox, confidence, category in zip(
+                boxes.xyxy.cpu().tolist(), boxes.conf.cpu().tolist(), boxes.cls.cpu().tolist(), strict=True
+            ):
+                if int(category) in self.classes:
+                    detections.append(VehicleDetection(
+                        bbox=[round(float(value)) for value in bbox], confidence=float(confidence),
+                        kind=self.classes[int(category)],
+                    ))
+        return detections

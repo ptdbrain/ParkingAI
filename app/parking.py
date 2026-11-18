@@ -12,6 +12,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from app.domain import ANPRResult, PlateRecognition
+from app.geometry import vehicle_overlaps_region
 from app.text import normalize_plate_text
 
 LOCAL_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
@@ -113,6 +114,15 @@ class ParkingStore:
                 );
                 CREATE UNIQUE INDEX IF NOT EXISTS one_active_session_per_spot
                     ON parking_sessions(spot_id) WHERE ended_at IS NULL;
+                CREATE TABLE IF NOT EXISTS departure_reviews (
+                    id INTEGER PRIMARY KEY, session_id INTEGER NOT NULL REFERENCES parking_sessions(id),
+                    spot_id TEXT NOT NULL, source_id TEXT, detected_at TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending', reviewed_by TEXT, reviewed_at TEXT,
+                    note TEXT NOT NULL DEFAULT '', confirmed_ended_at TEXT
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS one_pending_departure
+                    ON departure_reviews(session_id) WHERE status='pending';
+                CREATE INDEX IF NOT EXISTS departure_spot_status ON departure_reviews(spot_id,status);
                 CREATE TABLE IF NOT EXISTS parking_alerts (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     spot_id TEXT,
@@ -441,7 +451,13 @@ class ParkingStore:
             candidates = [p for p in result.plates if _plate_in_spot([p], spot) is not None]
             usable = [p for p in candidates if self.readable_plate(p)]
             match = max(usable, key=lambda p: (p.ocr_confidence, p.detection_confidence), default=None)
-            status = "unknown" if candidates and match is None else "empty"
+            vehicle_present = any(
+                vehicle_overlaps_region(v.bbox, [spot[k] for k in ("x1", "y1", "x2", "y2")])
+                for v in result.vehicles or []
+            )
+            status = "vehicle_present" if vehicle_present else (
+                "unknown" if candidates or result.vehicles is None else "empty"
+            )
             plate = normalize_plate_text(match.text) if match else None
             alert_type, message = None, None
             if match is not None:
@@ -489,6 +505,15 @@ class ParkingStore:
                     )
                 )
             self._save_observation(str(spot["spot_id"]), status, plate, observed_at, source_id=source_id, match=match)
+            if status == "empty" and (previous is None or previous["status"] != "empty"):
+                session = self.active_session(str(spot["spot_id"]))
+                if session:
+                    with self._connect() as connection:
+                        connection.execute(
+                            """INSERT OR IGNORE INTO departure_reviews(session_id,spot_id,source_id,detected_at)
+                            VALUES (?,?,?,?)""",
+                            (session["id"], spot["spot_id"], source_id, observed_at.isoformat()),
+                        )
             spot_results.append({**spot, "status": status, "detected_plate": plate})
         for alert in alerts:
             self._insert_alert(alert)
@@ -506,6 +531,12 @@ class ParkingStore:
     ) -> None:
         """Save current state and its history together inside the caller's transaction."""
         with self._connect() as connection:
+            if status != "empty":
+                connection.execute(
+                    """UPDATE departure_reviews SET status='cancelled',reviewed_at=?,
+                    note='Coverage or presence changed before confirmation' WHERE spot_id=? AND status='pending'""",
+                    (observed_at.isoformat(), spot_id),
+                )
             previous = connection.execute("SELECT * FROM spot_observations WHERE spot_id=?", (spot_id,)).fetchone()
             connection.execute(
                 "INSERT OR REPLACE INTO spot_observations VALUES (?, ?, ?, ?)",
@@ -566,19 +597,68 @@ class ParkingStore:
             ).fetchone()
             if latest and ended_at < datetime.fromisoformat(latest["observed_at"]):
                 raise ValueError("Checkout cannot precede the last observation")
-            started_at = datetime.fromisoformat(str(row["started_at"]))
-            if ended_at < started_at:
-                raise ValueError("ended_at must not precede started_at")
-            duration = math.ceil((ended_at - started_at).total_seconds())
-            hourly_rate = row["hourly_rate"]
-            amount = math.ceil(max(duration, 1) / 3600) * int(hourly_rate)
+            updated = self._finish_session(row, ended_at)
             connection.execute(
-                """UPDATE parking_sessions SET ended_at = ?, duration_seconds = ?, amount = ? WHERE id = ?""",
-                (ended_at.isoformat(), duration, amount, row["id"]),
+                """UPDATE departure_reviews SET status='cancelled',reviewed_at=?,note='Session checked out manually'
+                WHERE session_id=? AND status='pending'""", (ended_at.isoformat(), row["id"]),
             )
             self._save_observation(spot_id, "empty", None, ended_at, source_id="manual")
-            updated = connection.execute("SELECT * FROM parking_sessions WHERE id = ?", (row["id"],)).fetchone()
-        return _session_dict(updated)  # type: ignore[arg-type]
+        return updated
+
+    def _finish_session(self, row, ended_at: datetime) -> dict:
+        started_at = datetime.fromisoformat(str(row["started_at"]))
+        if ended_at < started_at:
+            raise ValueError("ended_at must not precede started_at")
+        duration = math.ceil((ended_at - started_at).total_seconds())
+        amount = math.ceil(max(duration, 1) / 3600) * int(row["hourly_rate"])
+        with self._connect() as connection:
+            connection.execute(
+                "UPDATE parking_sessions SET ended_at=?,duration_seconds=?,amount=? WHERE id=?",
+                (ended_at.isoformat(), duration, amount, row["id"]),
+            )
+            updated = connection.execute("SELECT * FROM parking_sessions WHERE id=?", (row["id"],)).fetchone()
+        return _session_dict(updated)
+
+    def departure_reviews(self, *, pending_only: bool = True) -> list[dict]:
+        with self._connect() as connection:
+            return [dict(row) for row in connection.execute(
+                """SELECT d.*,s.plate,s.started_at FROM departure_reviews d
+                JOIN parking_sessions s ON s.id=d.session_id"""
+                + (" WHERE d.status='pending'" if pending_only else "") + " ORDER BY d.id DESC LIMIT 500"
+            )]
+
+    @transactional
+    def resolve_departure(self, review_id: int, *, action: str, reviewed_by: str, note: str = "",
+                          ended_at: datetime | None = None) -> dict:
+        if action not in {"confirm", "dismiss"} or not 1 <= len(reviewed_by.strip()) <= 80 or len(note) > 500:
+            raise ValueError("Choose an action and enter a reviewer name")
+        with self._connect() as connection:
+            review = connection.execute("SELECT * FROM departure_reviews WHERE id=?", (review_id,)).fetchone()
+            if review is None or review["status"] != "pending":
+                raise ValueError("Departure review is missing or no longer pending")
+            session = connection.execute(
+                "SELECT * FROM parking_sessions WHERE id=?", (review["session_id"],)
+            ).fetchone()
+            state = connection.execute(
+                "SELECT * FROM spot_observations WHERE spot_id=?", (review["spot_id"],)
+            ).fetchone()
+            if session["ended_at"] or not state or state["status"] != "empty":
+                raise ValueError("The session or spot changed; refresh before confirming a departure")
+            now = _now()
+            selected_time = _utc(ended_at or datetime.fromisoformat(review["detected_at"]))
+            if action == "confirm":
+                if selected_time < datetime.fromisoformat(review["detected_at"]) or selected_time > now:
+                    raise ValueError("Confirmed exit must be between the observed absence and now")
+                if selected_time != datetime.fromisoformat(review["detected_at"]) and not note.strip():
+                    raise ValueError("Enter a reason when adjusting the exit time")
+                self._finish_session(session, selected_time)
+            connection.execute(
+                """UPDATE departure_reviews SET status=?,reviewed_by=?,reviewed_at=?,note=?,confirmed_ended_at=?
+                WHERE id=?""",
+                ("confirmed" if action == "confirm" else "dismissed", reviewed_by.strip(), now.isoformat(), note,
+                 selected_time.isoformat() if action == "confirm" else None, review_id),
+            )
+            return dict(connection.execute("SELECT * FROM departure_reviews WHERE id=?", (review_id,)).fetchone())
 
     def list_sessions(self, *, active_only: bool = False) -> list[dict[str, object]]:
         query = "SELECT * FROM parking_sessions"

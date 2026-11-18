@@ -9,6 +9,7 @@ python3.12 scripts/bootstrap.py --inference --dev
 source .venv-parking/bin/activate
 cp .env.example .env  # Chỉ thực hiện nếu chưa có .env.
 python scripts/setup_reid.py
+python scripts/fetch_public_assets.py --only vehicle_detector
 ollama pull qwen3-vl:4b-instruct
 ollama serve  # Chạy ở terminal riêng nếu dịch vụ Ollama chưa chạy.
 python scripts/run_api.py
@@ -72,14 +73,23 @@ hãy dùng database riêng khi phát lại video để kiểm thử.
 ## Quy tắc trạng thái và thu phí
 
 - OCR rỗng, thiếu ký tự hoặc dưới `ANPR_OCR_CONFIDENCE` cho trạng thái
-  `unknown`, không mở phiên hoặc báo sai xe. Detector cũng phải đạt ngưỡng.
+  `vehicle_present` nếu detector xe thấy xe; nếu chưa xác nhận được xe thì
+  `unknown`. Cả hai trạng thái không mở phiên hoặc báo sai xe.
+- Detector xe COCO dùng `VEHICLE_DETECTOR_WEIGHTS`, mặc định
+  `models/public/yolo11n.pt`; nhận ô tô, xe máy, xe buýt và xe tải. Vùng phải
+  bao trọn xe. Liên kết vùng dùng diện tích giao ít nhất 25% diện tích hộp nhỏ hơn;
+  đây là quy tắc hình học, cần hiệu chỉnh ROI tại bãi.
+- Chỉ ghi `empty` sau `CAMERA_EMPTY_CONFIRMATIONS=5` lần liên tiếp không
+  thấy xe và không thấy biển. Thấy xe trở lại sẽ bỏ trạng thái trống ngay,
+  chờ xác nhận. Model xe thiếu hoặc suy luận lỗi cho `unknown`, không suy ra trống.
 - Biển số nằm đúng đường biên thuộc vùng ở bên phải/bên dưới, tránh nhận vào
   hai vùng. Một biển không được mở phiên thứ hai nếu phiên ở vị trí khác còn mở.
 - Hợp đồng hết hạn/chưa đến ngày dùng cảnh báo `contract_expired` hoặc
   `contract_not_started`; không bị ghi thành `wrong_vehicle`.
 - Mất camera, dừng nguồn hoặc hết video chuyển các vị trí đó sang chưa xác
-  định. Thiếu biển số trong nhiều ảnh có thể đánh dấu trống nhưng không tự
-  checkout. Người vận hành chốt phiên rõ ràng để tránh tính sai do OCR bỏ sót.
+  định và xóa chuỗi xác nhận. Trạng thái trống cũng không tự checkout.
+  Người vận hành chốt phiên rõ ràng để tránh tính sai do nhận diện bỏ sót.
+  Ảnh tải thủ công là quan sát một lần; quy tắc nhiều khung hình áp dụng cho worker camera.
 - Đơn giá giờ được chụp tại lúc mở phiên; checkout làm tròn lên theo giờ,
   tối thiểu một giờ. Phí thuê tháng tính riêng. Thanh toán phải đúng tổng hóa
   đơn, không cho thu trùng; báo cáo chỉ tính khoản đã ghi nhận thu.
@@ -88,10 +98,18 @@ hãy dùng database riêng khi phát lại video để kiểm thử.
 
 ## Re-ID và VLM
 
-Mỗi lần xe được xác nhận/đổi trạng thái, camera đưa ảnh toàn vùng xe vào hàng
-đợi tối đa 16 tác vụ. Chỉ một tác vụ chờ cho mỗi vùng; xử lý AI bổ sung chạy
-riêng với luồng camera và lưu kết quả vào SQLite. Camera đông hoặc VLM chậm
-có thể bỏ qua tác vụ bổ sung; nhận diện biển số và phiên đỗ vẫn tiếp tục.
+Camera thử gửi ảnh sau khi xe được xác nhận; hàng đợi tối đa 16 tác vụ và chỉ
+một tác vụ chờ cho mỗi vùng. Cùng biển được bỏ qua trong
+`VEHICLE_ENRICHMENT_COOLDOWN=300` giây. Khi chưa có biển, thumbnail tương tự
+được bỏ qua; ngoại hình thay đổi rõ có thể phân tích lại. Xác nhận ô trống
+xóa bộ nhớ này để xe quay lại được phân tích mới. Đây là giảm gọi lặp, không
+phải xác lập danh tính. Lỗi được thử lại sau tối đa 30 giây, theo cùng giới hạn hàng đợi.
+
+Ảnh bổ sung giới hạn cạnh dài `VLM_MAX_IMAGE_SIZE=512` pixel. Tác vụ chạy riêng
+với camera và lưu kết quả vào SQLite. Khi hàng đợi đầy, camera tiếp tục thử gửi
+ở các khung hình sau; nhận diện và thu phí vẫn tiếp tục. `GET /runtime` có bộ
+đếm nhận, bỏ qua, đầy hàng đợi, xử lý và lỗi. ANPR/nhận diện xe dùng chung một
+luồng suy luận ổn định qua các lần khởi động lại worker camera.
 
 - Re-ID: OSNet `vehicle-reid-0001`, ONNX Runtime CPU, vector 512 chiều chuẩn
   hóa L2. Script tải model kiểm tra SHA-384 theo manifest chính thức và có
@@ -128,8 +146,10 @@ mapping `devices` cho máy triển khai; RTSP và video không cần mapping nà
 Chỉ chạy **một tiến trình API / một replica** cho mỗi database: quyền sở hữu
 camera và hàng đợi là nội bộ tiến trình. Không dùng `uvicorn --workers >1`.
 
-Sao lưu SQLite bằng `python scripts/backup_db.py --output backups/parking.db`;
-script dùng SQLite Backup API để có ảnh nhất quán khi máy chủ đang chạy.
+Với dữ liệu duyệt OCR, dùng [backup/restore đầy đủ](BACKUP_RESTORE.md) để giữ
+database và ảnh trong cùng một snapshot. Nếu chỉ cần SQLite, dùng
+`python scripts/backup_db.py --output backups/parking.db`. Cả hai dùng SQLite
+Backup API để lấy snapshot nhất quán khi máy chủ đang chạy.
 Khôi phục khi đã dừng máy chủ, giữ bản cũ và đặt file sao lưu vào
 `PARKING_DATABASE_PATH`. Backup chứa dữ liệu khách hàng và nguồn camera,
 phải được bảo vệ như database gốc. Dữ liệu cũ được bổ sung bảng/cột khi mở;
@@ -137,12 +157,35 @@ không có bước xóa dữ liệu tự động.
 
 ## Kiểm tra và chẩn đoán
 
+Các tab duyệt nhãn, xác nhận xe ra và sức khỏe hệ thống được hướng dẫn tại
+[OCR_REVIEW.md](OCR_REVIEW.md). Nhãn duyệt lưu trong SQLite; ảnh duyệt lưu ở
+`OCR_REVIEW_ROOT`, cần sao lưu cả hai. Compose có volume `review-media` riêng;
+dataset nguồn chỉ mount đọc. Với container, có thể chuẩn bị nhãn bằng:
+
+```bash
+docker compose exec parking python scripts/prepare_ocr_review.py \
+  --annotations /datasets/test/_annotations.coco.json --dataset vietnam-coco-test --split test
+```
+
+Lệnh trên không gọi model; thêm `--predict` khi OCR đã được cấu hình đúng trong
+container. Cấu hình Compose đã cập nhật volume và asset JS; chưa xác nhận triển
+khai container trong đợt kiểm tra cục bộ này.
+
+Để chạy bằng model công khai và video thật với database riêng, làm theo
+[PUBLIC_TESTING.md](PUBLIC_TESTING.md). Xem [kết quả thực nghiệm](PUBLIC_TEST_RESULTS.md)
+trước khi dùng các model thay thế này cho dữ liệu bãi xe.
+
 ```bash
 python -m pytest -q
 python -m ruff check .
 node --check frontend/app.js
 npm ci --prefix frontend
 python scripts/test_dashboard_dom.py
+# Video thật + lỗi đọc giả lập + khởi động lại dịch vụ, database riêng:
+OMP_NUM_THREADS=2 python scripts/soak_public_system.py --duration 3600 \
+  --output runs/public_test/soak-one-hour
+# Đối chiếu crop OCR, không tự thay đổi cấu hình đang dùng:
+python scripts/tune_public_ocr.py --output runs/public_test/ocr-comparison
 ```
 
 Test API dùng database tạm; camera/model giả lập không cần phần cứng. Kiểm

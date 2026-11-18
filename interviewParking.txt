@@ -1,0 +1,343 @@
+phỏng vấn Edge Parking System
+
+# Phỏng vấn thử: Edge Parking System
+
+Cách dùng: mỗi câu có **Nói ngắn** để trả lời trong một, hai câu và **Nếu hỏi sâu** để giải thích thêm.
+Tài liệu bám vào mã nguồn và báo cáo thử nghiệm hiện có, cập nhật ngày 18/11/2026. Những câu dùng “tôi” là lời gợi ý
+để luyện phỏng vấn; hãy điều chỉnh theo phần việc bạn thực sự làm và hiểu. Không nhận trọng số công khai là model tự
+huấn luyện, không lấy kết quả phát hiện biển làm độ chính xác OCR, và không gọi các bài thử cục bộ là vận hành production.
+
+## A. Tổng quan
+
+**1. Dự án giải quyết bài toán gì?**
+Nói ngắn: Hệ thống hỗ trợ quản lý bãi đỗ bằng camera: nhận diện biển số, xác định trạng thái vị trí, đối chiếu xe đăng ký,
+quản lý phiên đỗ, hợp đồng, cảnh báo và ghi nhận thu phí. Re-ID và VLM bổ sung thông tin ngoại hình để người vận hành tra cứu.
+Nếu hỏi sâu: Backend FastAPI, lưu nghiệp vụ trong SQLite, giao diện HTML/CSS/JavaScript thuần. Camera nhận RTSP/HTTP,
+webcam hoặc video file. Hệ thống chạy suy luận cục bộ trên CPU trong các bài đã đo. Chưa tích hợp barie hoặc cổng thanh
+toán, và chưa có bằng chứng triển khai tại bãi xe thật. Phạm vi hiện tại rộng hơn tài liệu ANPR lịch sử trong repo.
+
+**2. Vì sao tách nhận diện biển, hiện diện xe và mô tả ngoại hình?**
+Nói ngắn: Ba câu hỏi khác nhau: “có xe không?”, “biển gì?” và “xe trông như thế nào?”. Mỗi loại kết quả có mức tin cậy
+và quyền tác động đến nghiệp vụ khác nhau.
+Nếu hỏi sâu: Detector biển không thấy biển không có nghĩa là không có xe. OCR đọc được biển mới dùng để đối chiếu xe
+đăng ký; detector xe chỉ xác nhận hiện diện. Re-ID trả gợi ý xe giống nhau, VLM trả mô tả; hai phần này không tự đổi biển
+đăng ký, cấp quyền đỗ hoặc tính phí. Cách tách này cũng giúp đo lỗi từng bước thay vì gom thành một con số “AI accuracy”.
+
+**3. Luồng xử lý một khung hình?**
+Nói ngắn: Đọc ảnh, tìm biển và OCR, kiểm tra hiện diện xe, ánh xạ vào vùng đỗ, xác nhận qua nhiều khung hình rồi cập nhật
+SQLite. Phân tích ngoại hình được đưa sang hàng đợi riêng.
+Nếu hỏi sâu, theo thứ tự:
+1. Worker đọc khung hình; mặc định chỉ xử lý theo chu kỳ 0,5 giây, không suy luận mọi frame của video.
+2. Detector biển trả bbox; pipeline giới hạn tọa độ, cắt ảnh có padding và gọi OCR.
+3. Detector xe COCO kiểm tra ô tô, xe máy, xe buýt và xe tải, độc lập với kết quả OCR.
+4. Camera ánh xạ biển và xe vào ROI đã hiệu chỉnh, kiểm tra confidence và chuỗi xác nhận.
+5. Store đối chiếu xe đăng ký, hợp đồng và phiên đang mở; ghi trạng thái, lịch sử, cảnh báo trong giao dịch.
+6. Khi có xe đã xác nhận, hàng đợi có thể nhận crop để chạy Re-ID/VLM mà không bắt camera chờ kết quả đó.
+
+## B. Phát hiện biển và OCR
+
+**4. Vì sao dùng YOLO11n?**
+Nói ngắn: Tôi chọn model nhỏ để thử chạy cục bộ trên CPU, còn nhận diện biển được tách thành detector chuyên biệt.
+Nếu hỏi sâu: Repo có script fine-tune YOLO11n thành một lớp biển số và chọn checkpoint qua validation. Bản thử hiện dùng
+detector biển công khai của morsetechlab, định dạng ONNX, kích thước đầu vào cấu hình 640. Model YOLO11n COCO nhận toàn xe
+là trọng số khác. Không thể lấy detector COCO rồi mặc định coi một bbox xe là bbox biển. Tôi cũng không lấy benchmark
+COCO của nhà phát hành làm accuracy của dự án này.
+
+**5. Bạn đã tự huấn luyện những model nào?**
+Nói ngắn: Repo có pipeline huấn luyện detector và CRNN, nhưng các số đo tích hợp hiện được tạo bằng trọng số công khai.
+Tôi phân biệt mã hỗ trợ huấn luyện với kết quả huấn luyện đã được chứng minh.
+Nếu hỏi sâu: `training/train_detector.py` hỗ trợ transfer learning từ YOLO11n, chọn `best.pt` và xuất chỉ số trên test.
+`training/train_ocr.py` dùng AdamW, CTC loss và chọn checkpoint theo exact match, character accuracy rồi validation loss.
+Các lệnh, cấu hình và kiến trúc có trong code; chưa có báo cáo được đối chiếu ở đây để khẳng định chất lượng checkpoint
+CRNN riêng. Khi nói về lần chạy thật, tôi ghi đúng backend CCT ONNX và nguồn trọng số thay vì gán thành tích cho CRNN.
+
+**6. Hai backend OCR khác nhau thế nào?**
+Nói ngắn: Backend mặc định là CRNN-BiLSTM-CTC; profile thử model công khai dùng CCT XS v2 qua ONNX Runtime.
+Chúng khác cả tiền xử lý lẫn giải mã nên cần adapter riêng.
+Nếu hỏi sâu: CRNN nhận ảnh xám, giữ tỷ lệ rồi đệm vào khung 32×160, chuẩn hóa về [-1, 1]. CNN tạo đặc trưng theo chiều
+ngang; BiLSTM hai lớp, hidden size mặc định 128 mỗi chiều, xử lý chuỗi; classifier dự đoán ký tự và blank cho CTC.
+CCT công khai nhận RGB uint8, resize theo cấu hình 64×128 và dự đoán ký tự theo từng slot. Adapter đọc alphabet và ký tự
+padding từ YAML, kiểm tra xác suất đầu ra rồi chuẩn hóa chuỗi. Lần thử công khai không sử dụng CRNN làm OCR.
+
+**7. CTC là gì, và lỗi giải mã nào dễ mắc?**
+Nói ngắn: CTC cho phép học chuỗi khi chỉ có nhãn toàn biển, không cần bbox của từng ký tự. Khi giải mã, phải xử lý blank
+và ký tự lặp đúng với loại model.
+Nếu hỏi sâu: CRNN dùng greedy CTC: chọn ký tự tốt nhất ở mỗi bước, gộp ký tự lặp liên tiếp rồi bỏ blank. Ví dụ chuỗi
+`A, A, blank, A` phải ra `AA`, không phải `A`, vì blank phân cách hai lần xuất hiện. Với CCT theo slot, hai slot cùng
+dự đoán `A` là hai ký tự thật; chỉ loại padding ở cuối, không gộp lặp như CTC. Repo có test bảo vệ trường hợp giữ `AAB`.
+
+**8. Confidence cao có đủ để tin biển số không?**
+Nói ngắn: Không. Confidence là tín hiệu của model, chưa phải xác suất đúng đã hiệu chuẩn trên camera của bãi.
+Nếu hỏi sâu: Hệ thống kiểm tra cả confidence detector, confidence OCR, định dạng chuỗi và sự ổn định qua khung hình.
+Mặc định OCR phải đạt 0,7 và detector biển đạt 0,25. Các ngưỡng này là cấu hình khởi đầu, không phải ngưỡng tối ưu đã
+được xác nhận tại bãi. Một chuỗi đọc sai vẫn có thể có confidence cao hoặc lặp lại ổn định. Không nên tự sửa OCR thành
+biển đăng ký chỉ vì giống vài ký tự; điều đó có thể biến xe lạ thành xe hợp lệ.
+
+## C. Camera, trạng thái và nghiệp vụ
+
+**9. Ánh xạ camera với vị trí đỗ thế nào?**
+Nói ngắn: Mỗi vị trí được gán một ROI của một camera, lưu bằng tọa độ chuẩn hóa [0, 1]. Tọa độ sơ đồ bãi và tọa độ ảnh
+camera là hai hệ riêng.
+Nếu hỏi sâu: Người vận hành vẽ vùng bao trọn xe trên ảnh tham chiếu. Tâm bbox biển quyết định biển thuộc ROI nào;
+hiện diện xe dùng diện tích giao ít nhất 25% diện tích hộp nhỏ hơn giữa bbox xe và ROI. Một vị trí không thuộc hai camera,
+các ROI trong cùng camera không được chồng lấn. Khi đổi góc camera phải hiệu chỉnh lại. Quy tắc hình học này chưa phải
+theo dõi đa camera hoặc nhận biết hình học 3D; xe che qua ranh giới vẫn cần kiểm thử tại bãi.
+
+**10. Làm sao tránh báo ô trống khi biển bị khuất?**
+Nói ngắn: Xác định hiện diện xe độc lập với biển. Có xe nhưng chưa đọc được biển là `vehicle_present`; chưa kiểm tra
+được hiện diện là `unknown`, không suy ra trống.
+Nếu hỏi sâu: `vehicles=None` nghĩa là chưa đánh giá được hiện diện hoặc model lỗi; `vehicles=[]` nghĩa là detector đã
+chạy và không phát hiện xe. Worker cần ba lần xác nhận mặc định cho kết quả hiện diện/biển, nhưng cần năm khung hình
+liên tiếp không thấy cả xe lẫn biển mới ghi `empty`. Thấy tín hiệu xe trở lại thì bỏ trạng thái trống để chờ xác nhận.
+Hai frame giây 35 và 50 của video thử từng không có bbox biển; sau sửa đều cho `vehicle_present`. Đây là hồi quy của
+hai trường hợp, chưa chứng minh detector xe không bao giờ bỏ sót.
+
+**11. Khi nào một phiên đỗ được mở, và khi nào đóng?**
+Nói ngắn: Chỉ mở phiên khi biển đủ điều kiện đọc, khớp xe được gán và qua kiểm tra hợp đồng nếu có. Đóng phiên bằng
+thao tác checkout; camera không tự đóng vì mất biển hoặc mất kết nối.
+Nếu hỏi sâu: Store chặn mở trùng khi vị trí đã có phiên, đồng thời kiểm tra biển đó có phiên chưa đóng ở nơi khác không.
+Sai xe tạo `wrong_vehicle`; đúng biển nhưng hợp đồng hết hạn dùng `contract_expired`, không gộp thành sai xe. Xe chưa
+đăng ký hoặc chỉ thấy ngoại hình không tự mở phiên hợp lệ. Khi camera ngắt, các ô chuyển `unknown`, phiên vẫn được giữ.
+Đánh đổi: phiên có thể tiếp tục tính thời gian sau lúc xe rời nếu người vận hành chưa checkout; chưa có cơ chế chốt ra
+tự động đủ bằng chứng. Đây là hệ thống hỗ trợ vận hành, chưa phải bãi đỗ hoàn toàn tự động.
+
+**12. Tính phí và chống thu trùng thế nào?**
+Nói ngắn: Chụp đơn giá tại lúc mở phiên, checkout làm tròn lên theo giờ, tối thiểu một giờ; thanh toán phải đúng tổng
+và không được ghi nhận lần hai. Phí thuê tháng được quản lý riêng.
+Nếu hỏi sâu: Kịch bản đã thử dùng 10.000 đồng/giờ, đỗ 90 phút nên thành 20.000 đồng. Đổi đơn giá của ô sau đó không
+đổi đơn giá phiên cũ. Store kiểm tra thời điểm ra hợp lệ, không cho lùi trước quan sát cuối; có test cho phần lẻ giây
+ở ranh giới làm tròn. Ghi nhận thanh toán nằm trong giao dịch SQLite, với kiểm tra trùng và ràng buộc dữ liệu. Báo cáo
+doanh thu tính khoản đã thu theo thời điểm thu. Chọn `card` hoặc `bank_transfer` chỉ là ghi nhận phương thức, chưa gọi
+ngân hàng hay xử lý giao dịch thanh toán thật.
+
+## D. Re-ID và VLM
+
+**13. Re-ID dùng để làm gì?**
+Nói ngắn: Tạo vector ngoại hình để gợi ý các quan sát có thể là cùng xe, kể cả khi chưa đọc được biển.
+Nó không tự quyết định danh tính hoặc cấp quyền đỗ.
+Nếu hỏi sâu: Model `vehicle-reid-0001` dùng ONNX Runtime CPU, nhận ảnh toàn xe và tạo embedding 512 chiều, chuẩn hóa L2.
+So cosine với tối đa 500 mẫu gần nhất có cùng fingerprint model, trả tối đa năm gợi ý vượt ngưỡng cấu hình, mặc định 0,8.
+Không so vector từ hai phiên bản trọng số như thể cùng không gian embedding. Model này dành cho ô tô; chưa có số đo
+định danh xe máy hay cùng xe qua các camera tại bãi. Vector đúng kích thước và norm bằng 1 chỉ chứng minh suy luận chạy
+đúng định dạng, không chứng minh độ chính xác Re-ID.
+
+**14. VLM làm gì mà OCR không làm được?**
+Nói ngắn: VLM bổ sung mô tả loại xe, hãng/model/màu khi nhìn rõ và một mô tả ngắn để tra cứu, không đọc biển thay OCR
+cho mục đích thu phí.
+Nếu hỏi sâu: Tôi dùng Qwen3-VL 4B Instruct qua Ollama local, gọi `/api/chat` với JSON schema. Pydantic kiểm tra loại xe,
+độ dài trường, confidence và trường ngoài schema. Không chắc hãng/model/màu thì có thể trả null. Ảnh gửi có cạnh dài
+tối đa 512 pixel. Prompt được đánh phiên bản; đầu ra, lỗi, latency, token usage và model được lưu cùng kết quả.
+Một lần model mô tả đúng dạng SUV nhưng trả `vehicle_type=unknown`; prompt v2 quy định SUV thuộc `car`, lần chạy lại
+trả `car`. Một ví dụ sửa được không tương đương với đánh giá accuracy hãng hoặc model xe.
+
+**15. VLM chậm thì camera có phải đợi không?**
+Nói ngắn: Camera đưa tác vụ bổ sung vào hàng đợi riêng và tiếp tục nhận diện; không đợi VLM để cập nhật phiên hay phí.
+Nếu hỏi sâu: Hàng đợi tối đa 16 tác vụ, chỉ một tác vụ chờ hoặc đang chạy cho mỗi vùng. Cùng biển được bỏ qua trong
+300 giây; chưa có biển thì dùng thumbnail để giảm ảnh gần giống. Xác nhận ô trống xóa bộ nhớ này để xe quay lại được
+phân tích mới. Khi đang bận hoặc đầy hàng đợi, camera có thể thử gửi lại ở các frame sau. Kết quả lỗi có khoảng chờ
+thử lại tối đa 30 giây theo cấu hình. Bài model thật: 30 lần gửi cùng ảnh chỉ nhận một tác vụ, sau hoàn tất gửi lại
+cũng bị bỏ qua. Đây là giảm gọi trùng, không phải cache xác định đúng mọi lần đổi xe.
+
+**16. Có thể nói VLM đã nhanh hơn bao nhiêu phần trăm không?**
+Nói ngắn: Chưa. Tôi chứng minh được giảm số lần gọi lặp, chưa chứng minh được cải thiện latency mỗi lần suy luận.
+Nếu hỏi sâu: Một ảnh đã mất khoảng 25,9 giây ở lần thử trước; lần khác khoảng 33,9 giây khi có bài tải chạy song song.
+Khác tải nền nên không lấy hai số này để kết luận nhanh/chậm hơn theo phần trăm. Giảm cạnh ảnh cũng không bảo đảm
+thời gian giảm tương ứng vì model còn có xử lý ảnh và token nội bộ. Nếu cần đánh giá tốc độ, phải cố định ảnh, cấu hình,
+tải nền, tách cold/warm start và đo nhiều lần; hiện chưa có p95 hay cam kết độ trễ production.
+
+## E. Backend và vận hành
+
+**17. Vì sao dùng SQLite, và giữ dữ liệu nhất quán thế nào?**
+Nói ngắn: SQLite giúp bản chạy cục bộ đơn giản, không cần thêm máy chủ database. Giao dịch bảo vệ việc ghi phiên,
+quan sát, cảnh báo và thanh toán.
+Nếu hỏi sâu: Store dùng giao dịch `BEGIN IMMEDIATE` cho các thao tác nghiệp vụ cần tính nguyên tử, bật foreign key và
+kiểm tra đầu vào trước khi ghi. Có test đảm bảo một quan sát lỗi không để lại một phần phiên đã mở. Timestamp cũ bị
+từ chối thay vì ghi đè trạng thái mới. File database mới đặt quyền truy cập hạn chế; backup dùng SQLite Backup API.
+Camera, hàng đợi và quyền sở hữu worker vẫn thuộc tiến trình; thiết kế hiện dùng một API process cho một database.
+Không thể chỉ tăng `uvicorn --workers` rồi coi hệ thống đã phân tán an toàn.
+
+**18. Tổ chức luồng suy luận và worker thế nào?**
+Nói ngắn: Một worker đọc cho mỗi camera, một luồng chung gọi pipeline nhận diện và một worker riêng cho Re-ID/VLM.
+Nếu hỏi sâu: `PipelineProvider` nạp model khi cần và đưa các lời gọi nhận diện qua executor có một worker. Điều này giữ
+luồng gọi model ổn định qua những lần camera dừng/chạy lại, thay vì gọi trực tiếp từ các thread camera khác nhau.
+Thư viện CPU bên dưới vẫn có thread nội bộ; “một luồng suy luận” không có nghĩa toàn bộ tiến trình chỉ có một thread.
+Worker có tín hiệu dừng, timeout đọc và trạng thái kết nối; mất nguồn xóa chuỗi xác nhận và đánh dấu vùng `unknown`.
+Giới hạn mặc định cho phép cấu hình tối đa tám camera, nhưng bài tải đã đo là bốn, chưa chứng minh năng lực tám camera.
+
+**19. Bảo vệ API và dữ liệu camera thế nào?**
+Nói ngắn: API key bảo vệ các API nghiệp vụ khi được cấu hình, giới hạn dữ liệu tải lên và không trả thông tin đăng nhập
+camera trong cấu hình công khai qua API. Bản chạy mặc định lắng nghe localhost.
+Nếu hỏi sâu: Header `X-API-Key` được so bằng `hmac.compare_digest`; body giới hạn mặc định 10 MiB, ảnh tối đa 20 triệu
+pixel. Nguồn file phải nằm trong `CAMERA_MEDIA_ROOT`; kiểm đường dẫn sau resolve. Dashboard lưu khóa theo phiên tab,
+escape nội dung động; API nghiệp vụ có `no-store`. URL stream trả về được bỏ credentials và query, nhưng URL gốc vẫn
+nằm trong SQLite nên phải bảo vệ cả database và backup. Đây là một khóa dùng chung, chưa có tài khoản riêng, RBAC,
+rate limit hay đăng nhập doanh nghiệp. Để khóa rỗng thì cơ chế xác thực này không được bật.
+
+**20. Đã triển khai đến đâu?**
+Nói ngắn: Đã chạy model thật, API, video và dashboard trên máy cục bộ. Có Dockerfile/Compose và script vận hành, nhưng
+chưa có bằng chứng vận hành tại bãi xe, trên Jetson hay với người dùng ngoài.
+Nếu hỏi sâu: Môi trường đã thử là Python 3.12, CPU AMD Ryzen 7 8845HS và RAM khoảng 31 GiB. Có `/health`, `/ready`, cấu
+hình `.env`, sao lưu/khôi phục và cấu hình container một API process. `/health` kiểm tra tiến trình và thông tin model;
+`/ready` thật sự nạp pipeline và mở SQLite. Cấu hình container có trong repo không đồng nghĩa đã kiểm thử triển khai
+container thành công. Thử video local hoặc dựng lại service trong một tiến trình cũng khác mất RTSP vật lý, kill process
+hoặc mất điện.
+
+## F. Đánh giá: trả lời theo đúng mẫu và chỉ số
+
+**21. Bạn đánh giá model và hệ thống như thế nào?**
+Nói ngắn: Tách bài đánh giá ảnh có nhãn, bài tích hợp model thật, test nghiệp vụ và bài chạy lỗi/khởi động lại.
+Mỗi bài trả lời một câu hỏi khác nhau.
+Nếu hỏi sâu: Với ảnh có nhãn, đo phát hiện tại IoU ≥ 0,5, đọc đúng toàn biển và OCR trên crop nhãn gốc. API integration
+dùng ảnh thật để mở phiên, tính phí, chặn thanh toán lặp rồi backup/restore database riêng. Test pytest kiểm tra biên,
+lỗi và giao dịch; test DOM và Chrome kiểm tra giao diện. Bài soak phát lại video thật với lỗi đọc giả lập và dựng lại
+dịch vụ camera. Kết quả `passed` của bài tích hợp chỉ cho biết các bước kiểm tra đã qua, không đặt ngưỡng đạt accuracy.
+
+**22. Kết quả đọc biển cụ thể là bao nhiêu?**
+Nói ngắn: Trên mẫu công khai 36 ảnh có 36 biển: phát hiện khớp 27/36 và đọc đúng toàn biển 25/36. Đây là chẩn đoán mẫu
+nhỏ, không phải độ chính xác biển số Việt Nam khi triển khai.
+Nếu hỏi sâu, tách ba khâu:
+- Phát hiện: 27/36 biển có bbox khớp IoU ≥ 0,5, recall 75%.
+- Toàn pipeline: 25/36 vừa khớp vị trí vừa đúng toàn chuỗi, tương đương 69,44%.
+- Bỏ qua detector, dùng crop nhãn gốc: OCR đúng 31/36, tương đương 86,11%; CER 2,52%.
+CER tính tổng số phép sửa ký tự chia tổng ký tự nhãn. Exact match yêu cầu đúng cả chuỗi nên khắt khe hơn.
+Các ảnh thuộc Brazil, châu Âu và Mỹ; chưa xác minh trùng lặp với dữ liệu train của model công khai. Model card detector
+cũng cảnh báo trùng train/test thượng nguồn. Không gọi mẫu này là test độc lập hoặc dùng nó chứng minh chất lượng tại bãi.
+
+**23. Với biển số Việt Nam thì sao?**
+Nói ngắn: Bộ COCO có sẵn gồm 85 ảnh được chú thích, 77 bbox biển; khớp 76 biển, có 10 dự đoán dư so với nhãn và bỏ sót
+một biển. Chưa đủ nhãn chuỗi để tính độ chính xác OCR Việt Nam.
+Nếu hỏi sâu: Với IoU ≥ 0,5, precision = 76/(76+10) = 88,37%; recall = 76/(76+1) = 98,70%. Thư mục có 285 file ảnh,
+nhưng COCO chỉ liệt kê 85 ảnh; tôi dùng mẫu có nhãn, không lấy tổng file làm số ảnh test. Hai tên file chứa chuỗi biển
+khớp dự đoán chỉ là dấu hiệu để kiểm tra, không thay thế nhãn OCR độc lập. Cũng chưa xác minh dữ liệu này có trùng với
+train của model công khai không. Vì vậy câu “OCR Việt Nam chính xác 98,7%” là sai chỉ số và sai phạm vi.
+
+**24. Bạn đã đo độ ổn định và tải đồng thời đến đâu?**
+Nói ngắn: Có bài bốn worker 15 phút và bài bốn worker 10 phút sau khi dùng luồng suy luận chung; cả hai giữ được phiên
+và không tạo tiền thu ngoài dự kiến. Chưa đủ để khẳng định vận hành bền nhiều giờ.
+Nếu hỏi sâu: Bài 15 phút xử lý 6.905 frame, giả lập 60 lỗi đọc và bốn lần dựng lại dịch vụ; RSS cao nhất lấy mẫu là
+1.526,5 MiB. Bài 10 phút xử lý 4.647 frame, 40 lỗi đọc và ba lần dựng lại dịch vụ; RSS cao nhất lấy mẫu 1.394,4 MiB,
+dưới ngân sách 2.048 MiB, tất cả worker dừng được. Cùng một video được phát lại ở bốn nguồn cấu hình độc lập, lấy mẫu
+mỗi 0,5 giây; đó không phải bốn camera vật lý hoặc tốc độ xử lý toàn bộ video 30 FPS. Hai bài khác thời lượng/tải nền,
+nên chưa đủ kết luận giảm RAM bao nhiêu phần trăm hoặc không có memory leak dài hạn.
+
+**25. Thử cải thiện OCR có thành công không?**
+Nói ngắn: Chưa tìm được cách tốt hơn trên mẫu đã đo, nên giữ cấu hình cũ thay vì đưa một thay đổi làm giảm chất lượng.
+Nếu hỏi sâu: Đã thử padding 0 / 0,025 / 0,05 / 0,1 và cách ghép hai dòng. Padding không cải thiện số biển đọc đúng;
+ghép hai dòng làm tổng kết quả từ 25/36 giảm xuống 22/36. Chọn theo 18 ảnh validation, đối chiếu 18 ảnh còn lại; chọn
+padding 0,05 và không ghép hai dòng. Các ảnh đã được xem trong chẩn đoán trước nên đây là thử nghiệm thăm dò, không
+phải một test độc lập mới. Thử detector PT ở 1280 cũng không tăng số biển phát hiện và chỉ đọc đúng 23/36, nên không
+chọn chỉ vì độ phân giải lớn hơn. Bài học: có kết quả không cải thiện vẫn là thông tin để ra quyết định.
+
+## G. Câu chốt
+
+**26. Điểm mạnh nhất của dự án?**
+Nói ngắn: Biến kết quả AI có sai số thành một luồng nghiệp vụ có kiểm soát: tách hiện diện khỏi danh tính, không để
+VLM quyết định thu phí và kiểm thử cả khi camera lỗi.
+Nếu hỏi sâu: Tôi có thể chỉ ra một lỗi cụ thể đã gặp, cách sửa và bài hồi quy; có số liệu model thật và cũng nêu rõ
+những chỉ số chưa tốt. Cả test giao dịch, thử ảnh thật và kịch bản camera đều có database riêng, có báo cáo để chạy lại.
+Giá trị kỹ thuật nằm ở cách kết nối các phần và kiểm soát lỗi, không phải tuyên bố đã tạo ra model nhận diện mới.
+
+**27. Nếu có thêm thời gian, bạn ưu tiên gì?**
+Nói ngắn: Thu thập và kiểm tra nhãn tại bãi trước, rồi cải thiện nhận diện và chạy bền trên camera thật.
+Nếu hỏi sâu: Theo thứ tự: (1) nhãn đầy đủ chuỗi biển, hiện diện và xe vào/ra, bao gồm ban đêm, mưa, lóa, che khuất;
+(2) chia dữ liệu theo camera/xe/thời điểm để giảm trùng lặp, chọn ngưỡng trên validation và chốt test riêng;
+(3) đánh giá/huấn luyện lại model phù hợp dữ liệu đó; (4) chạy RTSP nhiều giờ, đo độ trễ và bộ nhớ;
+(5) đánh giá Re-ID theo danh tính qua camera và VLM theo nhãn ngoại hình; (6) khi có nhu cầu thật mới thêm phân quyền,
+điều phối nhiều tiến trình, PostgreSQL hoặc phần cứng tăng tốc. Không mặc định mua GPU là giải quyết được sai nhãn hoặc sai ROI.
+
+---
+
+## H. Cải tiến đo được, và giới hạn phải nói kèm
+
+| Thay đổi | Trước -> sau | Bằng chứng | Đừng nói quá |
+| --- | --- | --- | --- |
+| Thêm nhận diện xe độc lập | Không thấy biển có thể dẫn tới trống -> thấy xe, biển khuất thì `vehicle_present` | Frame giây 35 và 50 đều qua hồi quy | Hai frame không chứng minh occupancy chính xác ở mọi điều kiện. |
+| Giảm tác vụ ngoại hình lặp | 30 lần gửi cùng ảnh -> một tác vụ được nhận; gửi tiếp sau hoàn tất cũng bị bỏ qua | Queue: accepted 1, suppressed 30, processed 1, failed 0 | Đây là bài ảnh lặp, chưa phải tỷ lệ tiết kiệm trên lưu lượng xe thật. |
+| Giữ luồng gọi model ổn định | Gọi từ thread camera -> executor suy luận dùng chung, tồn tại qua restart camera | Bài bốn worker 10 phút, 40 lỗi đọc, ba lần dựng lại service | Chưa thể quy toàn bộ chênh lệch RAM cho thay đổi này. |
+| Thử padding và ghép hai dòng | Không tăng exact match; ghép hai dòng còn giảm 25/36 -> 22/36 | Tám cấu hình, 18 validation + 18 comparison | Không nói “đã nâng accuracy OCR”; cấu hình runtime được giữ nguyên. |
+| Sửa phân loại SUV trong prompt | Mô tả SUV nhưng loại `unknown` -> `car` | Một ảnh thật, prompt v1/v2 | Chưa có benchmark độ chính xác loại xe hay hãng/model. |
+| Kiểm thử mã nguồn | 117 test pytest đạt; Ruff, DOM và Chrome desktop/mobile đạt ở lần kiểm tra đã ghi nhận | Báo cáo và test trong repo | Số test không phải accuracy, số người dùng hay bằng chứng production. |
+
+Các số liệu ở đây mô tả những lần chạy đã ghi nhận, không phải cam kết hiệu năng hiện tại trên mọi máy.
+Nếu mã hoặc môi trường đổi, chạy lại rồi cập nhật; không giữ con số đẹp chỉ vì nó đã xuất hiện trong tài liệu.
+
+## I. Ba câu chuyện kỹ thuật kể được
+
+**1. Không thấy biển không có nghĩa là không có xe.**
+Tình huống: video đường cao tốc có xe rõ nhưng detector biển không có kết quả ở giây 35 và 50. Logic cũ có thể dùng
+sự vắng mặt của biển để suy ra trống. Việc làm: thêm detector xe, phân biệt chưa đánh giá hiện diện với không phát hiện
+xe, ánh xạ theo ROI, bổ sung trạng thái `vehicle_present` và năm khung hình xác nhận vắng xe. Kết quả: hai frame cũ đều
+được ghi có xe; test bảo vệ xe không biển, model lỗi, vùng kế bên và việc giữ phiên đang mở đều chạy qua.
+Bài học: phải mô hình hóa điều chưa biết trong trạng thái; thiếu bằng chứng về biển không đủ để kết luận ô trống.
+
+**2. Một thành phần AI chậm không nên quyết định tốc độ thu phí.**
+Tình huống: VLM chạy CPU mất hàng chục giây/ảnh; gửi lại mọi frame sẽ gây quá tải. Việc làm: hàng đợi giới hạn 16,
+một tác vụ mỗi vùng, cooldown theo biển/thumbnail và xóa bộ nhớ sau khi xác nhận trống; thêm bộ đếm để quan sát.
+Kết quả: 30 lần gửi ảnh lặp chỉ tạo một tác vụ model thật, kết quả được lưu SQLite và doanh thu giữ nguyên.
+Bài học: giảm công việc không cần thiết và tách đường xử lý trước; không lấy đó làm bằng chứng model suy luận nhanh hơn.
+
+**3. Giả thuyết tăng chất lượng không được dữ liệu ủng hộ.**
+Tình huống: ảnh biển nhỏ/hai dòng gợi ý tăng kích thước detector hoặc ghép dòng sẽ tốt hơn. Việc làm: thử PT 1280,
+bốn mức padding và cách ghép hai dòng, đối chiếu nhãn upstream. Kết quả: PT 1280 không tăng số phát hiện, đọc đúng
+giảm từ 25 xuống 23; ghép hai dòng giảm xuống 22. Tôi giữ profile ONNX 640 và padding 0,05, không bật biến đổi hai dòng.
+Bài học: độ phân giải cao hoặc xử lý ảnh nhiều hơn không tự bảo đảm chất lượng; cần cả dữ liệu phù hợp và đối chứng.
+
+## J. Câu hỏi đào sâu có thể gặp
+
+**28. Có người dùng thật, barie hoặc thanh toán thật chưa?**
+Nói ngắn: Chưa có bằng chứng cho các phần đó. Đã thử nghiệp vụ và suy luận thật trên máy cục bộ, với ảnh/video công khai.
+Nếu hỏi sâu: Giao diện hỗ trợ người vận hành, ghi nhận tiền và in phiếu nội bộ; chưa điều khiển thiết bị hoặc xác nhận
+giao dịch ngân hàng. Video thật là thật ở nguồn ảnh, nhưng không phải kịch bản xe ra/vào bãi đã có nhãn. Tôi không lấy
+việc dashboard chạy được để khẳng định đã triển khai cho khách hàng.
+
+**29. Sao không nhận dạng hoàn toàn bằng Re-ID/VLM hoặc dùng một model lớn?**
+Nói ngắn: Vì chưa có bằng chứng chúng đủ chính xác để thay biển số và các kiểm tra nghiệp vụ.
+Nếu hỏi sâu: Hai xe cùng màu/model có thể giống nhau; ngoại hình đổi theo góc, ánh sáng và vật che. VLM có thể mô tả sai
+hoặc tự tin quá mức. Model lớn hơn có thể đáng thử, nhưng vẫn cần nhãn đánh giá, còn ảnh có thể rời máy nếu dùng API
+ngoài. Hiện adapter VLM dùng API native Ollama; không nên nói đã tích hợp mọi nhà cung cấp hoặc đã so sánh chúng.
+
+**30. Nếu mở rộng lên nhiều bãi hoặc hàng chục camera?**
+Nói ngắn: Cần thay cả điều phối và đánh giá tải, không chỉ tăng số worker web.
+Nếu hỏi sâu: Phải có chủ sở hữu rõ ràng cho camera, khóa nghiệp vụ hoặc ràng buộc để tránh phiên trùng giữa tiến trình,
+hàng đợi có cơ chế phục hồi, phân vùng theo bãi và cân nhắc database máy chủ. Cần đo tải với số camera, độ phân giải,
+chu kỳ lấy mẫu và model thực tế. Những phần đó là hướng phát triển; bản hiện tại dùng SQLite, worker nội bộ và một
+process API. Cấu hình tám camera không phải bằng chứng đã chịu tải tám camera.
+
+**31. Bạn dùng AI hỗ trợ lập trình đến mức nào?**
+Nói ngắn: Có sử dụng trợ lý AI để hỗ trợ phát triển, kiểm tra và viết tài liệu. Tôi cần nói đúng phần mình hiểu và đã
+kiểm chứng, không nhận mọi dòng code hoặc model là tự tạo.
+Nếu hỏi sâu: Hãy chuẩn bị mở code và giải thích được: `None` khác `[]` trong hiện diện xe, CTC khác giải mã slot,
+thời điểm mở/đóng phiên, bảo vệ thanh toán trùng và vì sao hàng đợi không được sửa quyền đỗ. Phân biệt rõ phần tự thiết
+kế/tích hợp, phần dùng thư viện và phần dùng trọng số công khai. Nếu chưa giải thích được chỗ nào, đọc và chạy lại
+trước buổi phỏng vấn; tài liệu này là kịch bản luyện tập, không phải chứng nhận năng lực cá nhân.
+
+## K. Nguồn số liệu và cách kiểm tra lại
+
+Nguồn mô tả hiện trạng: `docs/OPERATIONS.md`, `docs/PUBLIC_TESTING.md`, `docs/PUBLIC_TEST_RESULTS.md`.
+Nguồn model, giấy phép, revision và checksum: `docs/public_test_assets.json`; file tải và kết quả thô không nằm trong Git.
+
+- `runs/public_test/run-008-occupancy-dedup/results.json`: hồi quy hiện diện xe, Re-ID/VLM thật và bỏ ảnh lặp.
+- `runs/public_test/run-009-shared-inference/results.json`: API/thu phí/video với luồng suy luận chung; không yêu cầu VLM.
+- `runs/public_test/vietnam-coco-640/results.json`: 85 ảnh COCO Việt Nam, TP/FP/FN theo bbox.
+- `runs/public_test/soak-occupancy-001/results.json`: bốn worker 15 phút, lỗi đọc và dựng lại service.
+- `runs/public_test/soak-occupancy-003-inference-thread/results.json`: bốn worker 10 phút, ngân sách RAM và kiểm tra tiến triển.
+- `runs/public_test/ocr-crop-comparison-001/results.json`: so sánh padding/ghép dòng trên mẫu công khai.
+- `runs/public_test/ui-occupancy/desktop.png` và `mobile.png`: ảnh giao diện đã kiểm tra với trạng thái từ video thật.
+
+Muốn đọc code trước phỏng vấn: `app/pipeline.py`, `app/detector.py`, `app/recognizer.py`, `app/public_ocr.py`,
+`app/cameras.py`, `app/parking.py`, `app/intelligence.py`, `app/main.py`, `training/ocr_model.py`.
+Test mã nguồn: `python -m pytest -q`; lint: `python -m ruff check .`; giao diện: `python scripts/test_dashboard_dom.py`.
+Các lệnh model thật, cấu hình public profile và chạy soak một giờ có trong `docs/PUBLIC_TESTING.md`.
+
+## L. Giữ CV và lời nói khớp với repo
+
+- Nên nói: “Tích hợp ANPR, nhận diện hiện diện xe và quản lý bãi đỗ cục bộ; có thử nghiệm model thật, thu phí và chịu lỗi.”
+- Không nói “OCR Việt Nam chính xác 98,7%”: đó là recall phát hiện bbox trên 77 biển có nhãn, không phải đọc đúng ký tự.
+- Không nói “tự huấn luyện tất cả model”: các lần đo đang dùng YOLO/CCT/Re-ID/Qwen công khai, có nguồn cụ thể.
+- Không nói “real-time 30 FPS trên bốn camera”: bài đã chạy lấy mẫu mỗi 0,5 giây và phát lại cùng một video.
+- Không nói “ổn định 24/7”, “đã chạy Jetson”, “đã thử mất điện” hoặc “đang phục vụ khách hàng” khi chưa có bằng chứng.
+- Không nói “đã giảm latency VLM”: đã đo giảm số lần gọi trùng; chưa có benchmark latency đối chứng đủ điều kiện.
+- Không gọi gợi ý ngoại hình là xác thực danh tính; không gọi ghi nhận phương thức thanh toán là cổng thanh toán.
+- Không gộp kết quả detector, OCR, Re-ID, VLM và nghiệp vụ thành một tỷ lệ accuracy chung.
+- Tài liệu `docs/PROJECT_INTERVIEW.md` mô tả phần ANPR ở giai đoạn trước; dùng tài liệu này và hướng dẫn vận hành để
+  trình bày phạm vi hiện tại. Trước buổi phỏng vấn, kiểm tra lại báo cáo và thay “tôi” bằng mô tả đúng trách nhiệm thực tế.

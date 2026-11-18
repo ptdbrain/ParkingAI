@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import cv2
@@ -25,12 +26,10 @@ def main() -> None:
     args = parser.parse_args()
 
     settings = Settings.from_env()
-    settings = Settings(
+    settings = replace(
+        settings,
         detector_weights=args.detector_weights or settings.detector_weights,
         ocr_weights=args.ocr_weights or settings.ocr_weights,
-        detection_confidence=settings.detection_confidence,
-        detector_image_size=settings.detector_image_size,
-        crop_padding_ratio=settings.crop_padding_ratio,
         device=args.device or settings.device,
     )
     image = cv2.imread(str(args.source))

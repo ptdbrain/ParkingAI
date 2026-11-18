@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
-from app.domain import OCRResult, PlateDetection
+from app.domain import OCRResult, PlateDetection, VehicleDetection
 from app.pipeline import ANPRPipeline
 
 
@@ -65,3 +66,24 @@ def test_pipeline_clamps_padded_crop_to_image_boundaries() -> None:
     pipeline.recognize(image)
 
     assert recognizer.crop_shapes == [(6, 10, 3)]
+
+
+@pytest.mark.parametrize("behavior", ["empty", "present", "failed", "invalid"])
+def test_vehicle_presence_distinguishes_absence_from_failure(behavior):
+    class Vehicles:
+        def detect(self, image):
+            if behavior == "failed":
+                raise RuntimeError("detector unavailable")
+            if behavior == "empty":
+                return []
+            return [VehicleDetection([0, 0, 10, 6], 0.9 if behavior == "present" else float("nan"), "car")]
+
+    pipeline = ANPRPipeline(StaticDetector(), RecordingRecognizer(), vehicle_detector=Vehicles())
+    result = pipeline.recognize(np.zeros((6, 10, 3), np.uint8))
+    assert result.plates[0].text == "51A12345"
+    if behavior in {"failed", "invalid"}:
+        assert result.vehicles is None
+    elif behavior == "empty":
+        assert result.vehicles == []
+    else:
+        assert result.vehicles[0].kind == "car"

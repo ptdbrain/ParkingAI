@@ -3,11 +3,12 @@ from __future__ import annotations
 import logging
 import sqlite3
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import RedirectResponse, Response
@@ -19,6 +20,9 @@ from app.config import Settings
 from app.domain import ANPRResult
 from app.http import RequestGuard
 from app.intelligence import VehicleIntelligence
+from app.ocr_review import OCRReviewStore
+from app.ocr_review_api import mount_review_routes
+from app.system_status import SystemMonitor
 
 if TYPE_CHECKING:
     import numpy as np
@@ -57,6 +61,14 @@ class PaymentRequest(BaseModel):
     session_id: int
     payment_method: str = "cash"
     amount: int | None = Field(default=None, ge=0)
+
+
+class DepartureReviewRequest(BaseModel):
+    action: Literal["confirm", "dismiss"]
+    reviewed_by: str = Field(min_length=1, max_length=80)
+    note: str = Field(default="", max_length=500)
+    ended_at: datetime | None = None
+    confirmed: bool = Field(default=False, strict=True)
 
 
 class DemoObservationRequest(BaseModel):
@@ -98,6 +110,7 @@ class PipelineProvider:
         self.settings = settings or Settings.from_env()
         self._pipeline: ANPRPipeline | None = None
         self._lock = threading.RLock()
+        self._executor: ThreadPoolExecutor | None = None
 
     def get(self) -> ANPRPipeline:
         with self._lock:
@@ -112,9 +125,19 @@ class PipelineProvider:
             return self._pipeline
 
     def recognize(self, image: np.ndarray) -> ANPRResult:
-        """Serialize model calls shared by upload endpoints and camera workers."""
+        """Use one stable model thread across camera restarts and upload requests."""
         with self._lock:
-            return self.get().recognize(image)
+            pipeline = self.get()
+            if self._executor is None:
+                self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="parking-inference")
+            return self._executor.submit(pipeline.recognize, image).result()
+
+    def close(self) -> None:
+        """Release the inference worker; a later recognition may start a new worker."""
+        with self._lock:
+            executor, self._executor = self._executor, None
+        if executor is not None:
+            executor.shutdown(wait=True, cancel_futures=True)
 
 
 def decode_image(payload: bytes, *, max_pixels: int = 20_000_000) -> np.ndarray:
@@ -162,6 +185,7 @@ def create_app(provider: PipelineProvider | None = None, parking_store: ParkingS
         finally:
             await run_in_threadpool(cameras.shutdown)
             await run_in_threadpool(intelligence.shutdown)
+            await run_in_threadpool(provider.close)
 
     app = FastAPI(
         title="License Plate Detection and OCR API",
@@ -173,6 +197,26 @@ def create_app(provider: PipelineProvider | None = None, parking_store: ParkingS
     app.state.intelligence = intelligence
     app.state.parking_store = parking_store
     app.state.provider = provider
+    app.state.ocr_review = OCRReviewStore(parking_store, settings.ocr_review_root)
+    mount_review_routes(app, app.state.ocr_review)
+    monitor = SystemMonitor()
+
+    @app.get("/parking/system/health")
+    def system_health():
+        return monitor.snapshot(provider, cameras, intelligence, parking_store)
+
+    @app.get("/parking/departures")
+    def departure_reviews(pending_only: bool = True):
+        return parking_store.departure_reviews(pending_only=pending_only)
+
+    @app.post("/parking/departures/{review_id}/resolve")
+    def resolve_departure(review_id: int, payload: DepartureReviewRequest):
+        if not payload.confirmed:
+            raise HTTPException(400, "Confirm that you checked the departure before resolving it")
+        try:
+            return parking_store.resolve_departure(review_id, **payload.model_dump(exclude={"confirmed"}))
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
     dashboard_path = Path(__file__).resolve().parent.parent / "frontend"
     if dashboard_path.exists():
         app.mount("/dashboard", StaticFiles(directory=dashboard_path, html=True), name="dashboard")
@@ -186,8 +230,10 @@ def create_app(provider: PipelineProvider | None = None, parking_store: ParkingS
         return {
             "status": "ok",
             "models_loaded": provider._pipeline is not None,
+            "ocr_backend": settings.ocr_backend,
             "detector_weights_found": provider.settings.detector_weights.exists(),
             "ocr_weights_found": provider.settings.ocr_weights.exists(),
+            "vehicle_weights_found": bool(settings.vehicle_weights and settings.vehicle_weights.is_file()),
         }
 
     @app.post("/recognize")
@@ -340,6 +386,7 @@ def create_app(provider: PipelineProvider | None = None, parking_store: ParkingS
             "sessions": parking_store.list_sessions(),
             "invoices": [parking_store.invoice(s["id"]) for s in parking_store.list_sessions() if s["ended_at"]],
             "contract_invoices": parking_store.list_contract_invoices(),
+            "departures": parking_store.departure_reviews(),
         }
 
     @app.post("/parking/demo/seed")
@@ -401,10 +448,13 @@ def create_app(provider: PipelineProvider | None = None, parking_store: ParkingS
             "demo_enabled": settings.enable_demo,
             "authentication_enabled": bool(settings.api_key),
             "camera_confirmations": settings.camera_confirmations,
+            "camera_empty_confirmations": settings.camera_empty_confirmations,
+            "vehicle_detection_configured": bool(settings.vehicle_weights and settings.vehicle_weights.is_file()),
             "ocr_confidence": settings.ocr_confidence,
             "enrichment_enabled": settings.enrichment_enabled,
             "reid_weights_found": settings.reid_weights.is_file(),
             "vlm_model": settings.vlm_model,
+            "enrichment": intelligence.status(),
         }
 
     @app.get("/ready")

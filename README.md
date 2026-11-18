@@ -15,6 +15,7 @@ python3.12 scripts/bootstrap.py --inference --dev
 source .venv-parking/bin/activate
 # Tạo .env từ .env.example nếu chưa có; đặt đường dẫn hai checkpoint và PARKING_API_KEY.
 python scripts/setup_reid.py
+python scripts/fetch_public_assets.py --only vehicle_detector
 ollama pull qwen3-vl:4b-instruct
 python scripts/run_api.py
 ```
@@ -24,8 +25,26 @@ tạo vị trí/hợp đồng rồi cấu hình camera và vùng xe. `.venv-park
 không thay môi trường `.venv` cũ. Xem [hướng dẫn vận hành](docs/OPERATIONS.md) cho
 Docker, cấu hình camera, Re-ID/VLM, API, sao lưu và kiểm tra runtime.
 
+Chưa có checkpoint riêng? Xem [kiểm thử bằng model và video công khai](docs/PUBLIC_TESTING.md)
+để tải tài nguyên có checksum, chạy backend OCR ONNX và kiểm tra hệ thống với
+database riêng. [Báo cáo thực nghiệm](docs/PUBLIC_TEST_RESULTS.md) ghi kết quả và giới hạn đã quan sát.
+
 Các lệnh chuẩn bị dữ liệu/huấn luyện dưới đây dành cho việc tái huấn luyện;
 không cần chạy lại khi đã có hai checkpoint ANPR hoạt động.
+
+## Duyệt nhãn và xác nhận xe ra
+
+Dashboard có tab **Duyệt biển số** để kiểm tra crop/ảnh gốc, lưu nhãn và lịch sử,
+xuất snapshot JSON/CSV; tab **Sức khỏe hệ thống** hiển thị tài nguyên và camera.
+Danh sách **Cần xác nhận xe ra** nằm trong **Phiên đỗ & hóa đơn**, có người xác nhận
+trước khi chốt phí. Xem [hướng dẫn thao tác và đánh giá OCR](docs/OCR_REVIEW.md).
+Xem [backup/restore database và ảnh duyệt](docs/BACKUP_RESTORE.md) để sao lưu
+đầy đủ dữ liệu đã nhập, nhãn và lịch sử.
+
+```bash
+python scripts/prepare_ocr_review.py --env-file .env.public-test --predict
+python scripts/run_api.py --env-file .env.public-test
+```
 
 ## Luồng xử lý
 

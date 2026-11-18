@@ -1,6 +1,6 @@
 'use strict';
 const $ = selector => document.querySelector(selector);
-const labels = {occupied:'Đang đỗ', wrong_parking:'Đỗ sai', unauthorized:'Chưa đăng ký', empty:'Trống', rented:'Đã thuê', purchased:'Đã mua', available:'Chưa bán/thuê', active:'Hiệu lực', expired:'Hết hạn', unknown:'Chưa xác định', scheduled:'Chưa đến hạn', cancelled:'Đã hủy'};
+const labels = {occupied:'Đang đỗ', vehicle_present:'Có xe, chưa rõ biển', wrong_parking:'Đỗ sai', unauthorized:'Chưa đăng ký', empty:'Trống', rented:'Đã thuê', purchased:'Đã mua', available:'Chưa bán/thuê', active:'Hiệu lực', expired:'Hết hạn', unknown:'Chưa xác định', scheduled:'Chưa đến hạn', cancelled:'Đã hủy'};
 const money = value => new Intl.NumberFormat('vi-VN').format(value || 0) + ' đ';
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const dt = value => value ? new Date(value).toLocaleString('vi-VN') : '—';
@@ -12,18 +12,19 @@ async function api(path, body, method = 'POST') {
   const response = await fetch(path, options);
   if (response.status === 204) return null;
   const data = await response.json();
-  if (response.status === 401) { clearOperationalData(); throw new Error('Nhập khóa truy cập API rồi nhấn Kết nối.'); }
+  if (response.status === 401) { if(options.headers['X-API-Key']===authHeaders()['X-API-Key'])clearOperationalData(); throw new Error('Nhập khóa truy cập API rồi nhấn Kết nối.'); }
   if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail));
   return data;
 }
 function clearOperationalData() {
+  window.OCRReview?.clear();window.ParkingSystem?.clear();
   for(const id of ['metrics','map','spot-list','contracts','alerts','sessions','contract-invoices','invoice-detail','daily','monthly','revenue','camera-list','history','vehicle-insights'])$('#'+id).replaceChildren();
   for(const url of previewUrls.values())URL.revokeObjectURL(url);
   previewUrls.clear();
   $('#system-status').textContent='Chưa xác thực';
 }
 function notice(text, bad = false) { $('#message').textContent = text; $('#message').className = bad ? 'error' : 'success'; }
-async function action(fn) { try { await fn(); await load(); } catch (error) { notice(error.message, true); } }
+async function action(fn) { const key=sessionStorage.getItem('parking-api-key'); try { await fn(); await load(); } catch (error) { if(key===sessionStorage.getItem('parking-api-key'))notice(error.message, true); } }
 function button(text, fn, secondary = false) { const el = document.createElement('button'); el.type = 'button'; el.textContent = text; if (secondary) el.className = 'secondary'; el.onclick = () => action(fn); return el; }
 function table(target, headers, rows) {
   const root = $(target); root.replaceChildren();
@@ -41,7 +42,7 @@ async function load() {
   state = await api('/parking/dashboard');
   const s=state.summary;
   $('#metrics').innerHTML = [['Tổng vị trí',s.total_spots],['Chưa bán/thuê',s.available_spots],['Đã gán xe',s.assigned_spots],['Phiên đang mở',s.active_sessions],['Cảnh báo chưa xử lý',s.unresolved_alerts]].map(([k,v])=>`<div class="metric"><span>${k}</span><strong class="metric-value">${v}</strong></div>`).join('');
-  renderMap(); renderContracts(); renderSessions();
+  renderMap(); renderContracts(); renderSessions();window.ParkingSystem?.renderDepartures(state.departures||[]);
   const selected=$('#contract-spot').value;
   $('#contract-spot').innerHTML=state.spots.map(s=>`<option value="${escape(s.spot_id)}">${escape(s.name)}</option>`).join('');
   if (selected) $('#contract-spot').value=selected;
@@ -68,7 +69,7 @@ function renderMap() {
   $('#spot-list').replaceChildren();
   state.spots.forEach(s=>{
     const g=document.createElementNS('http://www.w3.org/2000/svg','g');
-    const color=s.status==='unknown'?'#ffe7aa':s.status==='occupied'?'#a8ecd1':['wrong_parking','unauthorized'].includes(s.status)?'#ffc8ce':'#dce5ef';
+    const color=['unknown','vehicle_present'].includes(s.status)?'#ffe7aa':s.status==='occupied'?'#a8ecd1':['wrong_parking','unauthorized'].includes(s.status)?'#ffc8ce':'#dce5ef';
     g.innerHTML=`<rect x="${s.x1}" y="${s.y1}" width="${s.x2-s.x1}" height="${s.y2-s.y1}" fill="${color}" stroke="#586985" stroke-width="2" rx="8"/><text x="${s.x1+8}" y="${s.y1+28}" font-size="20">${escape(s.name)}</text><text x="${s.x1+8}" y="${s.y1+52}" font-size="15">${escape(labels[s.ownership_status])}</text>`;
     g.onclick=()=>{if(!$('#draw-mode').checked) editSpot(s);}; $('#map').append(g);
     const card=document.createElement('article'); card.className=`spot-card ${s.status}`;
@@ -119,7 +120,7 @@ $('#report-form').onsubmit=e=>{e.preventDefault();loadReport().catch(e=>notice(e
 $('#export-report').onclick=()=>{if(!report)return;const blob=new Blob(['\ufeffNgày,Doanh thu VND\n'+report.daily.map(r=>`${r.date},${r.amount}`).join('\n')],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='doanh-thu.csv';a.click();URL.revokeObjectURL(url);};
 $('#print-invoice').onclick=()=>window.print();
 document.querySelectorAll('#tabs button').forEach(b=>{b.setAttribute('aria-controls',b.dataset.tab);b.setAttribute('aria-pressed',String(b.dataset.tab==='map-view'));});
-$('#tabs').onclick=e=>{if(!e.target.dataset.tab)return;document.querySelectorAll('.view').forEach(v=>v.hidden=v.id!==e.target.dataset.tab);document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-pressed',String(b===e.target)));};
+$('#tabs').onclick=e=>{if(!e.target.dataset.tab)return;document.querySelectorAll('.view').forEach(v=>v.hidden=v.id!==e.target.dataset.tab);document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-pressed',String(b===e.target)));if(e.target.dataset.tab==='ocr-review-view')window.OCRReview?.load().catch(e=>notice(e.message,true));if(e.target.dataset.tab==='system-view')window.ParkingSystem?.load().catch(e=>notice(e.message,true));};
 let drag=null, preview=null;
 function point(e) { const p=$('#map').createSVGPoint();p.x=e.clientX;p.y=e.clientY;return p.matrixTransform($('#map').getScreenCTM().inverse()); }
 $('#map').onpointerdown=e=>{if(!$('#draw-mode').checked)return;drag=point(e);$('#map').setPointerCapture(e.pointerId);preview=document.createElementNS('http://www.w3.org/2000/svg','rect');preview.setAttribute('fill','#38ba8a55');$('#map').append(preview);};
@@ -210,7 +211,9 @@ async function loadInsights() {
 $('#whole-frame-region').onclick=()=>{const spot_id=$('#camera-region-spot').value;if(!spot_id){notice('Tạo vị trí trên bản đồ trước.',true);return;}cameraRegions=cameraRegions.filter(r=>r.spot_id!==spot_id);cameraRegions.push({spot_id,bbox:[0,0,1,1]});renderRegions();};
 $('#analyze-form').onsubmit=async e=>{e.preventDefault();const file=$('#vehicle-image').files[0];if(!file)return;const submit=e.target.querySelector('button');submit.disabled=true;try{const response=await fetch('/parking/vehicles/analyze',{method:'POST',headers:{...authHeaders(),'Content-Type':'application/octet-stream'},body:file});const result=await response.json();if(!response.ok)throw Error(result.detail||'Phân tích thất bại.');await loadInsights();notice(result.status==='complete'?'Đã phân tích ảnh xe.':'Đã lưu kết quả; xem trạng thái Re-ID/VLM trong bảng.');}catch(error){notice(error.message,true);}finally{submit.disabled=false;}};
 $('#history-form').onsubmit=e=>{e.preventDefault();Promise.all([loadHistory(),loadInsights()]).catch(e=>notice(e.message,true));};
-load().catch(e=>notice(e.message,true));
+const startupKey=sessionStorage.getItem('parking-api-key');
+window.ParkingUI={api,authHeaders,notice,table,reload:()=>action(async()=>{})};
+load().catch(e=>{if(startupKey===sessionStorage.getItem('parking-api-key'))notice(e.message,true);});
 
 let refreshingCameras=false;
 setInterval(async()=>{if($('#cameras-view').hidden||loading||refreshingCameras)return;refreshingCameras=true;try{await loadCameras();}catch(error){notice(error.message,true);}finally{refreshingCameras=false;}},2000);

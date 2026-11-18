@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import socket
 import subprocess
@@ -9,9 +10,11 @@ import sys
 import tempfile
 import time
 import urllib.request
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
 
 def main() -> None:
@@ -28,7 +31,40 @@ def main() -> None:
             "PARKING_ENABLE_DEMO": "true",
             "VEHICLE_ENRICHMENT_ENABLED": "false",
             "NODE_PATH": str(ROOT / "frontend" / "node_modules"),
+            "OCR_REVIEW_ROOT": str(Path(directory) / "review-media"),
         }
+        from PIL import Image, ImageDraw
+
+        from app.domain import ANPRResult
+        from app.ocr_review import OCRReviewStore
+        from app.parking import ParkingStore
+        from scripts.prepare_ocr_review import prepare_samples
+
+        fixture = Image.new("RGB", (200, 100), "white")
+        draw = ImageDraw.Draw(fixture)
+        draw.text((5, 5), "30A12345", fill="black")
+        draw.text((5, 55), "30A12345", fill="black")
+        fixture.save(Path(directory) / "fixture.png")
+        annotation_path = Path(directory) / "fixture.json"
+        annotation_path.write_text(
+            json.dumps(
+                {
+                    "images": [{"id": 1, "file_name": "fixture.png"}],
+                    "categories": [{"id": 1, "name": "license_plate"}],
+                    "annotations": [
+                        {"image_id": 1, "category_id": 1, "bbox": box} for box in ([0, 0, 190, 45], [0, 50, 190, 45])
+                    ],
+                }
+            )
+        )
+        fixture_store = ParkingStore(environment["PARKING_DATABASE_PATH"])
+        review = OCRReviewStore(fixture_store, Path(environment["OCR_REVIEW_ROOT"]))
+        review.import_samples(
+            prepare_samples(annotation_path, review.media_root, dataset="synthetic-ui-fixture", split="test")
+        )
+        fixture_store.seed_demo_data()
+        fixture_store.simulate_observation("A-01", observed_at=datetime.now(UTC) - timedelta(hours=1))
+        fixture_store.observe(ANPRResult(2000, 1200, 0, [], []), spot_ids={"A-01"}, source_id="ui-fixture")
         server = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port)],
             cwd=ROOT,

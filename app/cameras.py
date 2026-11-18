@@ -15,6 +15,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from app.config import Settings
 from app.domain import ANPRResult
+from app.geometry import vehicle_overlaps_region
 from app.parking import ParkingStore
 from app.text import normalize_plate_text
 
@@ -395,6 +396,7 @@ class CameraService:
         if result.image_width <= 0 or result.image_height <= 0:
             raise ValueError("Recognition result must have positive image dimensions")
         confirmed, ready_spots, mapped = [], set(), []
+        mapped_vehicles = [] if result.vehicles is not None else None
         for region in config.regions:
             x1, y1, x2, y2 = region.bbox
             candidates = [
@@ -405,22 +407,43 @@ class CameraService:
             ]
             usable = [p for p in candidates if self.store.readable_plate(p)]
             match = max(usable, key=lambda p: (p.ocr_confidence, p.detection_confidence), default=None)
-            signature = normalize_plate_text(match.text) if match else ("?" if candidates else None)
+            vehicles = self._region_vehicles(result, region)
+            signature = normalize_plate_text(match.text) if match else (
+                "vehicle" if vehicles else "?" if candidates or result.vehicles is None else None
+            )
             previous, count = streaks.get(region.spot_id, (None, 0))
             count = count + 1 if previous == signature else 1
             streaks[region.spot_id] = signature, count
-            if count < self.settings.camera_confirmations:
+            required = (
+                self.settings.camera_empty_confirmations if signature is None else self.settings.camera_confirmations
+            )
+            if count < required:
+                if count == 1:
+                    self.store.mark_unknown({region.spot_id}, source_id=config.camera_id)
                 continue
             spot = self.store.get_spot(region.spot_id)
-            mapped.extend(replace(p, bbox=[spot[k] for k in ("x1", "y1", "x2", "y2")]) for p in candidates)
+            bbox = [spot[k] for k in ("x1", "y1", "x2", "y2")]
+            mapped.extend(replace(p, bbox=bbox) for p in candidates)
+            if mapped_vehicles is not None:
+                mapped_vehicles.extend(replace(v, bbox=bbox) for v in vehicles)
             ready_spots.add(region.spot_id)
-            if candidates and count == self.settings.camera_confirmations:
+            if candidates or vehicles:
                 confirmed.append((region, normalize_plate_text(match.text) if match else None))
+            elif signature is None and self.intelligence:
+                self.intelligence.forget_region(config.camera_id, region.spot_id)
         if ready_spots:
             self.store.observe(
-                ANPRResult(2000, 1200, result.processing_ms, mapped), spot_ids=ready_spots, source_id=config.camera_id
+                ANPRResult(2000, 1200, result.processing_ms, mapped, mapped_vehicles),
+                spot_ids=ready_spots, source_id=config.camera_id,
             )
         return confirmed
+
+    @staticmethod
+    def _region_vehicles(result: ANPRResult, region: CameraRegion) -> list:
+        x1, y1, x2, y2 = region.bbox
+        pixels = [x1 * result.image_width, y1 * result.image_height,
+                  x2 * result.image_width, y2 * result.image_height]
+        return [v for v in result.vehicles or [] if vehicle_overlaps_region(v.bbox, pixels)]
 
     def _enrich(self, config: CameraConfig, region: CameraRegion, frame, plate: str | None) -> None:
         height, width = frame.shape[:2]
@@ -446,16 +469,22 @@ class CameraService:
             if runtime and runtime.thread and runtime.thread.is_alive():
                 raise ValueError("Stop the live camera before uploading an observation")
             mapped = []
+            vehicles = [] if result.vehicles is not None else None
             for region in config.regions:
                 x1, y1, x2, y2 = region.bbox
                 spot = self.store.get_spot(region.spot_id)
+                if vehicles is not None:
+                    vehicles.extend(
+                        replace(v, bbox=[spot[k] for k in ("x1", "y1", "x2", "y2")])
+                        for v in self._region_vehicles(result, region)
+                    )
                 for plate in result.plates:
                     cx = (plate.bbox[0] + plate.bbox[2]) / (2 * result.image_width)
                     cy = (plate.bbox[1] + plate.bbox[3]) / (2 * result.image_height)
                     if x1 <= cx < x2 and y1 <= cy < y2:
                         mapped.append(replace(plate, bbox=[spot[k] for k in ("x1", "y1", "x2", "y2")]))
             return self.store.observe(
-                ANPRResult(2000, 1200, result.processing_ms, mapped),
+                ANPRResult(2000, 1200, result.processing_ms, mapped, vehicles),
                 observed_at=observed_at,
                 spot_ids={r.spot_id for r in config.regions},
                 source_id=config.camera_id,
@@ -467,6 +496,9 @@ class CameraService:
 
         preview = frame.copy()
         height, width = preview.shape[:2]
+        for vehicle in result.vehicles or []:
+            a, b, c, d = vehicle.bbox
+            cv2.rectangle(preview, (a, b), (c, d), (255, 160, 40), 1)
         for region in config.regions:
             x1, y1, x2, y2 = region.bbox
             a, b, c, d = int(x1 * width), int(y1 * height), int(x2 * width), int(y2 * height)

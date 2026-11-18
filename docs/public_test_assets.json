@@ -1,0 +1,810 @@
+{
+  "schema_version": 1,
+  "purpose": "Public integration smoke tests; no Vietnam production accuracy claim",
+  "benchmark_revision": "9790ed20d475be1e940a7e2a3f492a97c2ebed9b",
+  "assets": [
+    {
+      "key": "plate_detector",
+      "path": "models/public/license-plate-finetune-v1n.onnx",
+      "url": "https://huggingface.co/morsetechlab/yolov11-license-plate-detection/resolve/251a30d7daedca065f56e04b0af04052c907c68f/license-plate-finetune-v1n.onnx",
+      "sha256": "693133a1db97a3ba1e90068986f80afb72c3fcddb681e57181a89a9a3dc351d6",
+      "size": 10481682,
+      "license": "AGPL-3.0",
+      "source": "https://huggingface.co/morsetechlab/yolov11-license-plate-detection"
+    },
+    {
+      "key": "public_ocr",
+      "path": "models/public/cct_xs_v2_global.onnx",
+      "url": "https://github.com/ankandrew/fast-plate-ocr/releases/download/arg-plates/cct_xs_v2_global.onnx",
+      "sha256": "8031afb5fdc6b4d80462c9d542f1284ebd2cfddf5dbacd62609848d7e2855f44",
+      "size": 3344292,
+      "license": "MIT",
+      "source": "https://github.com/ankandrew/fast-plate-ocr"
+    },
+    {
+      "key": "public_ocr_config",
+      "path": "models/public/cct_xs_v2_global_plate_config.yaml",
+      "url": "https://github.com/ankandrew/fast-plate-ocr/releases/download/arg-plates/cct_xs_v2_global_plate_config.yaml",
+      "sha256": "0335c74a305173bb6f393efed0fde03cadeaa0b649ed8e19f431016d8232d0a6",
+      "size": 1725,
+      "license": "MIT",
+      "source": "https://github.com/ankandrew/fast-plate-ocr"
+    },
+    {
+      "key": "highway_video",
+      "path": "videos/public/pexels-mike-bird-2103099-1080p.mp4",
+      "url": "https://videos.pexels.com/video-files/2103099/2103099-hd_1920_1080_30fps.mp4",
+      "size": 42860878,
+      "license": "Pexels License",
+      "source": "https://www.pexels.com/video/traffic-flow-in-the-highway-2103099/",
+      "license_url": "https://www.pexels.com/license/",
+      "sha256": "a360e1fdf47d514b0aa7767f4a988dc2e5fd56bb7ba23a52e53fbc1aba287eec"
+    },
+    {
+      "key": "ollama_linux",
+      "profile": "ollama",
+      "path": "artifacts/downloads/ollama-v0.40.16-linux-amd64.tar.zst",
+      "url": "https://github.com/ollama/ollama/releases/download/v0.40.16/ollama-linux-amd64.tar.zst",
+      "size": 1545767640,
+      "sha256": "87bfafb2acbc89b2e6a1be0a9043de6aa75fb450696f86bc426e65fc448f788d",
+      "license": "MIT (Ollama); bundled third-party notices apply",
+      "source": "https://github.com/ollama/ollama/releases/tag/v0.40.16"
+    },
+    {
+      "key": "openalpr_endtoend_br_AYO9034.jpg",
+      "path": "datasets/public/openalpr/endtoend/br/AYO9034.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/AYO9034.jpg",
+      "size": 136369,
+      "git_blob_sha1": "abfe3bc0746e22b1ed85b5993e9c14c7ce62e067",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "9d161ee053e43688af2595d58f0f163d4b00814137134a4e7c53f981960846a8"
+    },
+    {
+      "key": "openalpr_endtoend_br_AYO9034.txt",
+      "path": "datasets/public/openalpr/endtoend/br/AYO9034.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/AYO9034.txt",
+      "size": 35,
+      "git_blob_sha1": "88d9b3c708978333ff6acd75afa17067b4024fcb",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "fa2bb043155930dbcc32985aa29cd0e12f21881d21d003f783dee7059a116bad"
+    },
+    {
+      "key": "openalpr_endtoend_br_AZJ6991.jpg",
+      "path": "datasets/public/openalpr/endtoend/br/AZJ6991.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/AZJ6991.jpg",
+      "size": 1053397,
+      "git_blob_sha1": "d19a9cddeed904e67b7ecd06adb99161f6721f5a",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "5fe7e8a9d89a2ee127e752c0ed9b666848819162dcd8a6bd307740c2b3f8d61c"
+    },
+    {
+      "key": "openalpr_endtoend_br_AZJ6991.txt",
+      "path": "datasets/public/openalpr/endtoend/br/AZJ6991.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/AZJ6991.txt",
+      "size": 35,
+      "git_blob_sha1": "649794dc9d1ff777fa71421c309c254d2cfe8622",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "ba524e7a0c3e6303efe7240f3407ca681fa35e05740b0fa6c965db72ac64601a"
+    },
+    {
+      "key": "openalpr_endtoend_br_FZB9581.jpg",
+      "path": "datasets/public/openalpr/endtoend/br/FZB9581.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/FZB9581.jpg",
+      "size": 1091808,
+      "git_blob_sha1": "6fa2bac5a9056060364790a71db4d5f6e5571e43",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "e4c3a0d697ceda91f73e1bbf549736a1c10633e8446f51f3b374cfe6359ef28b"
+    },
+    {
+      "key": "openalpr_endtoend_br_FZB9581.txt",
+      "path": "datasets/public/openalpr/endtoend/br/FZB9581.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/FZB9581.txt",
+      "size": 35,
+      "git_blob_sha1": "b0054ec770b474ff8f16b6ac50a2b6f163bb91cc",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "effb2e214f515613f4ebbc78155b74ea90c3aba4397af817c5c3402e1e1850a4"
+    },
+    {
+      "key": "openalpr_endtoend_br_GWT2180.jpg",
+      "path": "datasets/public/openalpr/endtoend/br/GWT2180.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/GWT2180.jpg",
+      "size": 106213,
+      "git_blob_sha1": "d6cb41838b15d55abcefe6af60fdd7f71724f6c6",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "ede62f78c8715b23faa5196c6af6607d56c241b2303088be10b62d5c8b3683ec"
+    },
+    {
+      "key": "openalpr_endtoend_br_GWT2180.txt",
+      "path": "datasets/public/openalpr/endtoend/br/GWT2180.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/GWT2180.txt",
+      "size": 35,
+      "git_blob_sha1": "7aae626992fe4dc47e05ad3ce80b7309612fd375",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "0d9c82b3fdec208fc63c034deb9c9e7a6b278f0f8d585cb7a99256344cdae2de"
+    },
+    {
+      "key": "openalpr_endtoend_br_HPM9362.jpg",
+      "path": "datasets/public/openalpr/endtoend/br/HPM9362.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/HPM9362.jpg",
+      "size": 188616,
+      "git_blob_sha1": "dffd69307489f28a29abea9e3c26c33da2747428",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "6892cb29ff8fd6a03464f0124697b581345d5a2739cbcb635356519ef7c5ddc1"
+    },
+    {
+      "key": "openalpr_endtoend_br_HPM9362.txt",
+      "path": "datasets/public/openalpr/endtoend/br/HPM9362.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/HPM9362.txt",
+      "size": 35,
+      "git_blob_sha1": "622bb2744ce76ea45bbb57d80600694ff38bf05d",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "a004534a587154b3eeae0b44bc83cd1269f23d4957454a8e46a4e109e5edc1e6"
+    },
+    {
+      "key": "openalpr_endtoend_br_JGZ3298.jpg",
+      "path": "datasets/public/openalpr/endtoend/br/JGZ3298.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/JGZ3298.jpg",
+      "size": 95835,
+      "git_blob_sha1": "0d0d624635897d2741cc66df9c4091ab53826c55",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "1f4913185a200bbae67088fb7387396363c5a9fbaaedf5c4c7e8f1592293472d"
+    },
+    {
+      "key": "openalpr_endtoend_br_JGZ3298.txt",
+      "path": "datasets/public/openalpr/endtoend/br/JGZ3298.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/JGZ3298.txt",
+      "size": 36,
+      "git_blob_sha1": "64cb02085f4387a9a0465e6a3208fd0559e0bf1f",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "b6d6da3725d6342961a9f598d1087df85546deb6a721c0a24d196010abc9cd1a"
+    },
+    {
+      "key": "openalpr_endtoend_br_JIT7463.jpg",
+      "path": "datasets/public/openalpr/endtoend/br/JIT7463.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/JIT7463.jpg",
+      "size": 76796,
+      "git_blob_sha1": "7e9d0abc4d63588ad79f3085287133794a088587",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "62b3fc3667cf0d4c0c2fcf79d141c38b27fdd9048af613842a88ddcaaa12bf2c"
+    },
+    {
+      "key": "openalpr_endtoend_br_JIT7463.txt",
+      "path": "datasets/public/openalpr/endtoend/br/JIT7463.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/JIT7463.txt",
+      "size": 35,
+      "git_blob_sha1": "fdb1adfefb5c8992e5e6c2a10a734334e28f1f77",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "f3c3aa5f0d91e3413f5ee862f40dd642c551ecbdf1353f604bd0ac0fef867ec3"
+    },
+    {
+      "key": "openalpr_endtoend_br_JIY4434.jpg",
+      "path": "datasets/public/openalpr/endtoend/br/JIY4434.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/JIY4434.jpg",
+      "size": 113842,
+      "git_blob_sha1": "40b151028723423d34f33b90ef8abba8994f70fa",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "80961827a92b98b34aa2a7bd4e95a35f2e5c09b8cc4d80119d5ded41b51d95fe"
+    },
+    {
+      "key": "openalpr_endtoend_br_JIY4434.txt",
+      "path": "datasets/public/openalpr/endtoend/br/JIY4434.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/JIY4434.txt",
+      "size": 35,
+      "git_blob_sha1": "b57e24f94ac8c6fdf2a417fd99706611f12fcea4",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "e0744780df6a658b39f79689791a70960347ed2830c78c3656d4928ec6f57b00"
+    },
+    {
+      "key": "openalpr_endtoend_br_JOG9221.jpg",
+      "path": "datasets/public/openalpr/endtoend/br/JOG9221.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/JOG9221.jpg",
+      "size": 1008302,
+      "git_blob_sha1": "3d54e08640bbb8d63e37cc04c9600aa5d787d381",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "6bd6b4821c60d1f895013fa815eedac7261a357cb1028400cf8dfe95a42e81e2"
+    },
+    {
+      "key": "openalpr_endtoend_br_JOG9221.txt",
+      "path": "datasets/public/openalpr/endtoend/br/JOG9221.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/JOG9221.txt",
+      "size": 35,
+      "git_blob_sha1": "9d80e16fe835d521fdc8bc30859d9c2adb05c618",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "618f3ec3dca55136dfabf736f9541f1a67f978d66984744a7aca3fe80dd91e4b"
+    },
+    {
+      "key": "openalpr_endtoend_br_JPQ9870.jpg",
+      "path": "datasets/public/openalpr/endtoend/br/JPQ9870.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/JPQ9870.jpg",
+      "size": 1046629,
+      "git_blob_sha1": "247a3ced3a09b063013f624246b26585e929edd6",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "d39dbf3bed01e58263382ffb153159730c4ebd60a4b99e88473fe4bff1f65ea4"
+    },
+    {
+      "key": "openalpr_endtoend_br_JPQ9870.txt",
+      "path": "datasets/public/openalpr/endtoend/br/JPQ9870.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/JPQ9870.txt",
+      "size": 36,
+      "git_blob_sha1": "096cad2d57efcaf5e42bfbeaffdc11288d597908",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "5d33e75bc5d05bfd94da299ff2618726cb93ab932208bfd70ecdfaf688111d19"
+    },
+    {
+      "key": "openalpr_endtoend_br_JQS5683.jpg",
+      "path": "datasets/public/openalpr/endtoend/br/JQS5683.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/JQS5683.jpg",
+      "size": 961686,
+      "git_blob_sha1": "40cfba0ea15bc1a50e0fa01c9200f1ced7b90095",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "af5b501482e9fcffb12c590c5de31eb28b81a433afd8f9f699a5aa9acaf18dcc"
+    },
+    {
+      "key": "openalpr_endtoend_br_JQS5683.txt",
+      "path": "datasets/public/openalpr/endtoend/br/JQS5683.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/JQS5683.txt",
+      "size": 35,
+      "git_blob_sha1": "a600f2f1f9fcdad20a9f9dd3c2a105345288a13e",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "0375697b5bc6449e5fe36ef49704d8fc01b88ec0b59ca2a0f9912d28f1052459"
+    },
+    {
+      "key": "openalpr_endtoend_br_JQV5526.jpg",
+      "path": "datasets/public/openalpr/endtoend/br/JQV5526.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/JQV5526.jpg",
+      "size": 1036395,
+      "git_blob_sha1": "c8e0b5796cdaa0c2c7dfecc74bbf249ed60e72f0",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "486c84e2ea175ab7931c3109bad65dfb1a7f1a618b1ca0cd56aecd909a9884ca"
+    },
+    {
+      "key": "openalpr_endtoend_br_JQV5526.txt",
+      "path": "datasets/public/openalpr/endtoend/br/JQV5526.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/br/JQV5526.txt",
+      "size": 35,
+      "git_blob_sha1": "4f8970ef93a0bb63d1d4b0cd2b6f9ca59fb9905d",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "dba2e73972896a11032c608fcffab83d038a4f7b79630ad22cbca2c298bc4460"
+    },
+    {
+      "key": "openalpr_endtoend_eu_eu1.jpg",
+      "path": "datasets/public/openalpr/endtoend/eu/eu1.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/eu1.jpg",
+      "size": 326844,
+      "git_blob_sha1": "4cb790ef2a320f4f2369a5f8e882b911aab6ba68",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "223b544df1f003348f087fa72a33f706e61bb5a5c3fdb964ca6170ef50023af5"
+    },
+    {
+      "key": "openalpr_endtoend_eu_eu1.txt",
+      "path": "datasets/public/openalpr/endtoend/eu/eu1.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/eu1.txt",
+      "size": 29,
+      "git_blob_sha1": "e60b5025f8d0f7f768c53533f5c464516e33d346",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "43d4777d0cb785de6724e26b373c206acb38a1f2b7e1c87af13f6fef1657c539"
+    },
+    {
+      "key": "openalpr_endtoend_eu_eu10.jpg",
+      "path": "datasets/public/openalpr/endtoend/eu/eu10.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/eu10.jpg",
+      "size": 80275,
+      "git_blob_sha1": "40ab042eec4593483792fae4a892ef2d95fe8abf",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "ecab1276e9dedd05c78a5c04282694199f5bdc69e06576d500923b960d3d310f"
+    },
+    {
+      "key": "openalpr_endtoend_eu_eu10.txt",
+      "path": "datasets/public/openalpr/endtoend/eu/eu10.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/eu10.txt",
+      "size": 31,
+      "git_blob_sha1": "f0f9f730237e0457b1f335aaf2e9f33bab66f4b0",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "a44d0d1a26551a488dfb9dcce5832558fbb35a1f4a4ff0e4357cfb04548e13d1"
+    },
+    {
+      "key": "openalpr_endtoend_eu_eu11.jpg",
+      "path": "datasets/public/openalpr/endtoend/eu/eu11.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/eu11.jpg",
+      "size": 103484,
+      "git_blob_sha1": "28b60de78ab36e74cc10a85ab59a66ad113d17e0",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "7db093949641c97f152731d9fbe617dc934cfbce4f1718df3d3c7da9bb031bdc"
+    },
+    {
+      "key": "openalpr_endtoend_eu_eu11.txt",
+      "path": "datasets/public/openalpr/endtoend/eu/eu11.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/eu11.txt",
+      "size": 31,
+      "git_blob_sha1": "2b6765a2483db1ad8431b039661773872af461c9",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "cf2779308d3c9c8139be9a6ae2f05479afd83c3d383664151625744cc656341e"
+    },
+    {
+      "key": "openalpr_endtoend_eu_eu2.jpg",
+      "path": "datasets/public/openalpr/endtoend/eu/eu2.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/eu2.jpg",
+      "size": 136882,
+      "git_blob_sha1": "a364cba7f1d36dbb09d7f4aa251f621d1e66279e",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "a973646db5947db56ecf7929dc8e7466567cc31d44b08b706256a5512bbdd1b0"
+    },
+    {
+      "key": "openalpr_endtoend_eu_eu2.txt",
+      "path": "datasets/public/openalpr/endtoend/eu/eu2.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/eu2.txt",
+      "size": 30,
+      "git_blob_sha1": "cf1fa2b61172c0201649e6b67f3431a115d65fb6",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "c1765d19e3abdb9aadf5b2e107ce5244bce648ca34154619ae2426013000d011"
+    },
+    {
+      "key": "openalpr_endtoend_eu_eu3.jpg",
+      "path": "datasets/public/openalpr/endtoend/eu/eu3.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/eu3.jpg",
+      "size": 18600,
+      "git_blob_sha1": "e53ca8731c421fcbb8cb96c87cd5255983776c9c",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "1fa4abc51a93a19252aff9e23728d517d72c379504448b6d13d0d8ff729efb93"
+    },
+    {
+      "key": "openalpr_endtoend_eu_eu3.txt",
+      "path": "datasets/public/openalpr/endtoend/eu/eu3.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/eu3.txt",
+      "size": 28,
+      "git_blob_sha1": "09ac8458bb60a93bbd52e03f4404c6f20fbadb73",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "60105cef0c03cb7c51fd9dbaa267130d4621efe2b662e2220ffdc1bdb82cf470"
+    },
+    {
+      "key": "openalpr_endtoend_eu_eu4.jpg",
+      "path": "datasets/public/openalpr/endtoend/eu/eu4.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/eu4.jpg",
+      "size": 114044,
+      "git_blob_sha1": "3f8e536dd0a0a26383aa3c84fc281c9e2fecbc31",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "f5f8ea9170467ae9f2298fc9d75e9aba072a5d50c15e7ee3b77c93e0b24ace6c"
+    },
+    {
+      "key": "openalpr_endtoend_eu_eu4.txt",
+      "path": "datasets/public/openalpr/endtoend/eu/eu4.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/eu4.txt",
+      "size": 32,
+      "git_blob_sha1": "e9bfe374ab1c4c2b040cc2eefd32ad9e59eddba4",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "2ae1d515888e7688390e5b037d839fdf81494382553335af318064f3098c5e22"
+    },
+    {
+      "key": "openalpr_endtoend_eu_eu5.jpg",
+      "path": "datasets/public/openalpr/endtoend/eu/eu5.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/eu5.jpg",
+      "size": 387606,
+      "git_blob_sha1": "753703419a7393977009cc285bf14506deea36a8",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "63025463b5be8cffae0b52a75a309d441997cec5ab9ccee24b698a9694152891"
+    },
+    {
+      "key": "openalpr_endtoend_eu_eu5.txt",
+      "path": "datasets/public/openalpr/endtoend/eu/eu5.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/eu5.txt",
+      "size": 31,
+      "git_blob_sha1": "4c09a5de163c3a4d449f584237edfaed9b5cb232",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "917ac32b9aedf48af76ac4d168f7421ab4faddb2b60789eeb06e66b7e9fae2cf"
+    },
+    {
+      "key": "openalpr_endtoend_eu_eu6.jpg",
+      "path": "datasets/public/openalpr/endtoend/eu/eu6.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/eu6.jpg",
+      "size": 22203,
+      "git_blob_sha1": "3407edd7cbf8df4e8735df73a456e0cfe30d396c",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "fad4eb19ae96a7288cc9de6f7d0958233175987866ecf6eacd0f024ce2937358"
+    },
+    {
+      "key": "openalpr_endtoend_eu_eu6.txt",
+      "path": "datasets/public/openalpr/endtoend/eu/eu6.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/eu6.txt",
+      "size": 31,
+      "git_blob_sha1": "5030ac264b191473e923234d10b4794901e9f60c",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "90372bd0a720cdad4c9bad6d444ed0d67adb405a573adcfee73b73663e5599f2"
+    },
+    {
+      "key": "openalpr_endtoend_eu_eu7.jpg",
+      "path": "datasets/public/openalpr/endtoend/eu/eu7.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/eu7.jpg",
+      "size": 631926,
+      "git_blob_sha1": "569ea692b1aec454be7c3047a0adbfe223159c25",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "a43dcf12f3ec64a36be69105dd2205f46a2545efb1033b9d9863ae0f2e1e1b63"
+    },
+    {
+      "key": "openalpr_endtoend_eu_eu7.txt",
+      "path": "datasets/public/openalpr/endtoend/eu/eu7.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/eu7.txt",
+      "size": 31,
+      "git_blob_sha1": "9a86c54c810a02b44a0f9d0c7d43c122207753a9",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "add15a0fc6a45101421eac1e76c409af79cd29ed9166890c50eaa571ec3a5d9b"
+    },
+    {
+      "key": "openalpr_endtoend_eu_eu8.jpg",
+      "path": "datasets/public/openalpr/endtoend/eu/eu8.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/eu8.jpg",
+      "size": 105245,
+      "git_blob_sha1": "75cdb087a562a9f6008aef74ecb61d6c94d3b920",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "ef58eb01a712e5160512800ca92902174143407a0e1a844b2e60850f048d6622"
+    },
+    {
+      "key": "openalpr_endtoend_eu_eu8.txt",
+      "path": "datasets/public/openalpr/endtoend/eu/eu8.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/eu8.txt",
+      "size": 31,
+      "git_blob_sha1": "6332ca83ab876aa8b682641c5d59b17f3004e674",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "5c071ddcb075671c8c01ac041ef9b762aea0e59753a8b1dd073cec3560069da5"
+    },
+    {
+      "key": "openalpr_endtoend_eu_eu9.jpg",
+      "path": "datasets/public/openalpr/endtoend/eu/eu9.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/eu9.jpg",
+      "size": 107805,
+      "git_blob_sha1": "2dbd62020c33d0e3290638eda305c1356d81f0b0",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "a28dfeb9faf8ddfc3c5cffcf856623d94aaf89fa47676ccd3eff3ef08f7daf57"
+    },
+    {
+      "key": "openalpr_endtoend_eu_eu9.txt",
+      "path": "datasets/public/openalpr/endtoend/eu/eu9.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/eu9.txt",
+      "size": 31,
+      "git_blob_sha1": "01ecb6879c3bbb0180c92ee55119e38135267d6c",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "5f0bf5891cffc50ffaec09e0d17908ad11080412c0c2770e34ad0f2a7561ae9e"
+    },
+    {
+      "key": "openalpr_endtoend_eu_test_001.jpg",
+      "path": "datasets/public/openalpr/endtoend/eu/test_001.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/test_001.jpg",
+      "size": 62462,
+      "git_blob_sha1": "23e12756213a653b873379a1c013163c34d76f52",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "584f05700ad464bf62992baef0a3636b7ba4542686a0db56bb0c1204fc49181a"
+    },
+    {
+      "key": "openalpr_endtoend_eu_test_001.txt",
+      "path": "datasets/public/openalpr/endtoend/eu/test_001.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/eu/test_001.txt",
+      "size": 36,
+      "git_blob_sha1": "835aed83d7ee033ccf4b91b38a6e9418e357291b",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "99e397f48627c0acd745f09d1f839babbd6cc8a23c74fd5099cab7a80e5765a3"
+    },
+    {
+      "key": "openalpr_endtoend_us_0b86cecf-67d1-4fc0-87c9-b36b0ee228bb.jpg",
+      "path": "datasets/public/openalpr/endtoend/us/0b86cecf-67d1-4fc0-87c9-b36b0ee228bb.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/0b86cecf-67d1-4fc0-87c9-b36b0ee228bb.jpg",
+      "size": 584321,
+      "git_blob_sha1": "db9ab202d4f05c32947c278c7b8127f743c17821",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "257d81fd4728316bae45fac0d3f0130e87ba546ccb5946bb0e91d14a3441578b"
+    },
+    {
+      "key": "openalpr_endtoend_us_0b86cecf-67d1-4fc0-87c9-b36b0ee228bb.txt",
+      "path": "datasets/public/openalpr/endtoend/us/0b86cecf-67d1-4fc0-87c9-b36b0ee228bb.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/0b86cecf-67d1-4fc0-87c9-b36b0ee228bb.txt",
+      "size": 62,
+      "git_blob_sha1": "a9e962e8d60c27543aaf404ee16fd2d7af98c7b1",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "a4e12e7ca9339cbf9781289a630d913c1c0745e80577a1441cdf329be69ef83e"
+    },
+    {
+      "key": "openalpr_endtoend_us_12c6cb72-3ea3-49e7-b381-e0cdfc5e8960.jpg",
+      "path": "datasets/public/openalpr/endtoend/us/12c6cb72-3ea3-49e7-b381-e0cdfc5e8960.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/12c6cb72-3ea3-49e7-b381-e0cdfc5e8960.jpg",
+      "size": 207305,
+      "git_blob_sha1": "fcf31d21306a44ce9b757781227aabcfe82d319b",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "76b624852863018aa776e62f549745d62df23d417ec4e949ac68d2ea1fbc6335"
+    },
+    {
+      "key": "openalpr_endtoend_us_12c6cb72-3ea3-49e7-b381-e0cdfc5e8960.txt",
+      "path": "datasets/public/openalpr/endtoend/us/12c6cb72-3ea3-49e7-b381-e0cdfc5e8960.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/12c6cb72-3ea3-49e7-b381-e0cdfc5e8960.txt",
+      "size": 62,
+      "git_blob_sha1": "ba9af4db26929a570ff3c60f56bb1431045b6b1c",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "ffe31b96486c95ac04dc69dbe423eccb99674fead6a473992639d0c2aef0abab"
+    },
+    {
+      "key": "openalpr_endtoend_us_1e241dc8-8f18-4955-8988-03a0ab49f813.jpg",
+      "path": "datasets/public/openalpr/endtoend/us/1e241dc8-8f18-4955-8988-03a0ab49f813.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/1e241dc8-8f18-4955-8988-03a0ab49f813.jpg",
+      "size": 261987,
+      "git_blob_sha1": "af04de2a0bf8830e4b70b6b8dfda69eb2b3cb538",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "bbc09742e7c3aeda7ab22524790ec04e199a215a7a15095e98bdc22e3db45d63"
+    },
+    {
+      "key": "openalpr_endtoend_us_1e241dc8-8f18-4955-8988-03a0ab49f813.txt",
+      "path": "datasets/public/openalpr/endtoend/us/1e241dc8-8f18-4955-8988-03a0ab49f813.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/1e241dc8-8f18-4955-8988-03a0ab49f813.txt",
+      "size": 62,
+      "git_blob_sha1": "452289d07046f0903b6f37a556b48930c4173104",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "d3f08e6ccca6682a75abe5b24666af55cd362ce3ed9c202b6153226788d54482"
+    },
+    {
+      "key": "openalpr_endtoend_us_21d8c31d-3deb-494b-9c63-c0223306fd82.jpg",
+      "path": "datasets/public/openalpr/endtoend/us/21d8c31d-3deb-494b-9c63-c0223306fd82.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/21d8c31d-3deb-494b-9c63-c0223306fd82.jpg",
+      "size": 256569,
+      "git_blob_sha1": "a9b3d1fa0292171b64a7a21c9ecf5f17325acb39",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "db0dc61e4a4e550a3bc44aaed892da0babc701ccc486f3e5904b77c949ef3887"
+    },
+    {
+      "key": "openalpr_endtoend_us_21d8c31d-3deb-494b-9c63-c0223306fd82.txt",
+      "path": "datasets/public/openalpr/endtoend/us/21d8c31d-3deb-494b-9c63-c0223306fd82.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/21d8c31d-3deb-494b-9c63-c0223306fd82.txt",
+      "size": 61,
+      "git_blob_sha1": "c01e747f9520b5fdc088a715e99832ff901f6949",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "fb3bc269afc8a28c742f2d11b37baf11ce062581ea283d05d02093cc912fa911"
+    },
+    {
+      "key": "openalpr_endtoend_us_22e54a62-57a8-4a0a-88c1-4b9758f67651.jpg",
+      "path": "datasets/public/openalpr/endtoend/us/22e54a62-57a8-4a0a-88c1-4b9758f67651.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/22e54a62-57a8-4a0a-88c1-4b9758f67651.jpg",
+      "size": 188605,
+      "git_blob_sha1": "90b1561f6c6d795c39defff69505be75847c5ed1",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "53f1beb1e80f6902ce0fe34a22dedeb78c9470d244aa7fcaf9289ebeeb6a1d1d"
+    },
+    {
+      "key": "openalpr_endtoend_us_22e54a62-57a8-4a0a-88c1-4b9758f67651.txt",
+      "path": "datasets/public/openalpr/endtoend/us/22e54a62-57a8-4a0a-88c1-4b9758f67651.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/22e54a62-57a8-4a0a-88c1-4b9758f67651.txt",
+      "size": 62,
+      "git_blob_sha1": "b22fd1b9382499ea067bfe8549560fde7f9d8ff9",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "cb33c85ea785c041bcf01f9c3bd639a079c8a298ce644ef0ca69a881bbb70fc4"
+    },
+    {
+      "key": "openalpr_endtoend_us_316b64c0-55bf-4079-a1c0-d93f461a576f.jpg",
+      "path": "datasets/public/openalpr/endtoend/us/316b64c0-55bf-4079-a1c0-d93f461a576f.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/316b64c0-55bf-4079-a1c0-d93f461a576f.jpg",
+      "size": 601129,
+      "git_blob_sha1": "f75522b461703d53ae4cc83161688970915a5f94",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "adc814e098350e89f54a04e792862f6b5086fa5b91064bca75e2c9498690d69b"
+    },
+    {
+      "key": "openalpr_endtoend_us_316b64c0-55bf-4079-a1c0-d93f461a576f.txt",
+      "path": "datasets/public/openalpr/endtoend/us/316b64c0-55bf-4079-a1c0-d93f461a576f.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/316b64c0-55bf-4079-a1c0-d93f461a576f.txt",
+      "size": 63,
+      "git_blob_sha1": "8650e9386bd07cbc53d95a2ddc02fcfdfb7180c6",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "010587a39bb5d28209c170b9500b77463a2ef6e3828bb741177795d32e0d6aa7"
+    },
+    {
+      "key": "openalpr_endtoend_us_33fa5185-0286-4e8f-b775-46162eba39d4.jpg",
+      "path": "datasets/public/openalpr/endtoend/us/33fa5185-0286-4e8f-b775-46162eba39d4.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/33fa5185-0286-4e8f-b775-46162eba39d4.jpg",
+      "size": 235735,
+      "git_blob_sha1": "fb50e62462349cb762b00c0d5e4486078449d6be",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "0b890fb1b737e5ef879f4763a8418f5b03b0b9a5989d684d59d68359bc43fb3c"
+    },
+    {
+      "key": "openalpr_endtoend_us_33fa5185-0286-4e8f-b775-46162eba39d4.txt",
+      "path": "datasets/public/openalpr/endtoend/us/33fa5185-0286-4e8f-b775-46162eba39d4.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/33fa5185-0286-4e8f-b775-46162eba39d4.txt",
+      "size": 63,
+      "git_blob_sha1": "d91e803d8d60262e9db73518c1ce9f3e55c48b2a",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "10945c48e6d57165d4c69564cfe8cedd5c66e5f42899fbbf937e15d131d49816"
+    },
+    {
+      "key": "openalpr_endtoend_us_37170dd1-2802-4e38-b982-c5d07c64ff67.jpg",
+      "path": "datasets/public/openalpr/endtoend/us/37170dd1-2802-4e38-b982-c5d07c64ff67.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/37170dd1-2802-4e38-b982-c5d07c64ff67.jpg",
+      "size": 248391,
+      "git_blob_sha1": "d3ba930d84e0fd3584dcae81084922de0e64d41b",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "022fb51b5a595540830ccd13618e290cf4545228faee08ca2e8bfcfc90cf0ce7"
+    },
+    {
+      "key": "openalpr_endtoend_us_37170dd1-2802-4e38-b982-c5d07c64ff67.txt",
+      "path": "datasets/public/openalpr/endtoend/us/37170dd1-2802-4e38-b982-c5d07c64ff67.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/37170dd1-2802-4e38-b982-c5d07c64ff67.txt",
+      "size": 62,
+      "git_blob_sha1": "6d3423ece6e5a0f03b4741f160aad56a591778ce",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "e62b16c9a79771d6efa14b0ba5d9fed7a4a8bcdc914cb0599f6f0377f9f8e869"
+    },
+    {
+      "key": "openalpr_endtoend_us_3850ba91-3c64-4c64-acba-0c46b61ec0da.jpg",
+      "path": "datasets/public/openalpr/endtoend/us/3850ba91-3c64-4c64-acba-0c46b61ec0da.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/3850ba91-3c64-4c64-acba-0c46b61ec0da.jpg",
+      "size": 228905,
+      "git_blob_sha1": "467c5e659c1db5614d8c6358aabeda6d8b6f2e5f",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "d0d1b032dfb67eb1ff685222758cec0af9947259174adb2df24aa62605478a3a"
+    },
+    {
+      "key": "openalpr_endtoend_us_3850ba91-3c64-4c64-acba-0c46b61ec0da.txt",
+      "path": "datasets/public/openalpr/endtoend/us/3850ba91-3c64-4c64-acba-0c46b61ec0da.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/3850ba91-3c64-4c64-acba-0c46b61ec0da.txt",
+      "size": 62,
+      "git_blob_sha1": "642b89e2fef513b634144fdeaa26a377c28fa3ca",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "6737a98a16cf2a9f41ae0a1f2e0bbe7139c210d514d04ce576a2c5d71a007629"
+    },
+    {
+      "key": "openalpr_endtoend_us_4be2025c-09f7-4bb0-b1bd-8e8633e6dec1.jpg",
+      "path": "datasets/public/openalpr/endtoend/us/4be2025c-09f7-4bb0-b1bd-8e8633e6dec1.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/4be2025c-09f7-4bb0-b1bd-8e8633e6dec1.jpg",
+      "size": 287121,
+      "git_blob_sha1": "f5e0ea77ba056c3efbf193169c25533b20c4b2e1",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "e3218898313a0ea655f0406a664a243f02e43a5f90e23bf5b47c94185457eafb"
+    },
+    {
+      "key": "openalpr_endtoend_us_4be2025c-09f7-4bb0-b1bd-8e8633e6dec1.txt",
+      "path": "datasets/public/openalpr/endtoend/us/4be2025c-09f7-4bb0-b1bd-8e8633e6dec1.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/4be2025c-09f7-4bb0-b1bd-8e8633e6dec1.txt",
+      "size": 62,
+      "git_blob_sha1": "f6de0182d3eaedcb8a30ccaf79dfe5ad0f3f9b30",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "5588346b38dd600bb0090d31662a065986e3912683ad4c02071ad02f9fd355ab"
+    },
+    {
+      "key": "openalpr_endtoend_us_5b562a61-34ad-4f00-9164-d34abb7a38e4.jpg",
+      "path": "datasets/public/openalpr/endtoend/us/5b562a61-34ad-4f00-9164-d34abb7a38e4.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/5b562a61-34ad-4f00-9164-d34abb7a38e4.jpg",
+      "size": 180113,
+      "git_blob_sha1": "669e71169cd3e5f91b659bbf60eec9bf84b9bb63",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "73f33d8fc2380a93725f79448c6357f72d7e47d54858f525266115fa9533bfa4"
+    },
+    {
+      "key": "openalpr_endtoend_us_5b562a61-34ad-4f00-9164-d34abb7a38e4.txt",
+      "path": "datasets/public/openalpr/endtoend/us/5b562a61-34ad-4f00-9164-d34abb7a38e4.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/5b562a61-34ad-4f00-9164-d34abb7a38e4.txt",
+      "size": 62,
+      "git_blob_sha1": "5916b6e9e7d3a3d3c24db34d3b80adb6ec3a6bec",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "e34162466a295babf1df0cb18a6349797cd849ca6e8001b3a014f5954d54fe1a"
+    },
+    {
+      "key": "openalpr_endtoend_us_7fbfbe28-aecb-45be-bd05-7cf26acb3c5c.jpg",
+      "path": "datasets/public/openalpr/endtoend/us/7fbfbe28-aecb-45be-bd05-7cf26acb3c5c.jpg",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/7fbfbe28-aecb-45be-bd05-7cf26acb3c5c.jpg",
+      "size": 290320,
+      "git_blob_sha1": "6dccb1a627b33ea88391c91dae9e97e0ba6699ce",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "c142d6a397e369f06336c430bb29be4c57c8acc02610acca6afcf1e98c228571"
+    },
+    {
+      "key": "openalpr_endtoend_us_7fbfbe28-aecb-45be-bd05-7cf26acb3c5c.txt",
+      "path": "datasets/public/openalpr/endtoend/us/7fbfbe28-aecb-45be-bd05-7cf26acb3c5c.txt",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/endtoend/us/7fbfbe28-aecb-45be-bd05-7cf26acb3c5c.txt",
+      "size": 62,
+      "git_blob_sha1": "e1de5c1d7a4c9b0f7eb3466cf13726d7fb40da4e",
+      "license": "AGPL-3.0",
+      "source": "https://github.com/openalpr/benchmarks",
+      "sha256": "fe375e8d3809fa3d9a46bb525cdab4ea5bb9d39e9df3e9007216010a3027c9e1"
+    },
+    {
+      "key": "openalpr_license",
+      "url": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/LICENSE",
+      "path": "datasets/public/openalpr/LICENSE",
+      "license": "AGPL-3.0",
+      "source": "https://raw.githubusercontent.com/openalpr/benchmarks/9790ed20d475be1e940a7e2a3f492a97c2ebed9b/LICENSE",
+      "sha256": "60c66d170d6d9ef655c1f072f5cd681c9d8f5cecbca1257bd145f95c97409565",
+      "size": 34500
+    },
+    {
+      "key": "ocr_license",
+      "url": "https://raw.githubusercontent.com/ankandrew/fast-plate-ocr/master/LICENSE",
+      "path": "models/public/OCR-LICENSE",
+      "license": "MIT",
+      "source": "https://raw.githubusercontent.com/ankandrew/fast-plate-ocr/master/LICENSE",
+      "sha256": "a953e6268c89179c4a8f0cf5a49f57bc380a60e38078fe1f6361a0e45fd00363",
+      "size": 1066
+    },
+    {
+      "key": "vehicle_detector",
+      "path": "models/public/yolo11n.pt",
+      "url": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt",
+      "license": "AGPL-3.0",
+      "source": "https://docs.ultralytics.com/models/yolo11/",
+      "sha256": "0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1",
+      "size": 5613764
+    },
+    {
+      "key": "plate_detector_pt",
+      "path": "models/public/license-plate-finetune-v1n.pt",
+      "url": "https://huggingface.co/morsetechlab/yolov11-license-plate-detection/resolve/251a30d7daedca065f56e04b0af04052c907c68f/license-plate-finetune-v1n.pt",
+      "sha256": "0aec75976c56eb6f26dfb274c430620ec65137915ff1ae47c3a48c7af8afb7b2",
+      "size": 5465235,
+      "license": "AGPL-3.0",
+      "source": "https://huggingface.co/morsetechlab/yolov11-license-plate-detection"
+    }
+  ]
+}
