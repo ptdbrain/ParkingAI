@@ -103,3 +103,10 @@ Bằng chứng cục bộ: `backups/workspace-check-002.zip`,
 `runs/workspace_backup/restored-002/` và `runs/workspace_backup/roundtrip-002.json`.
 Các bài kiểm tra này không chứng minh phục hồi sau mọi kiểu mất điện hoặc
 khả năng truy cập camera trên một máy vật lý khác.
+
+Ảnh đại diện tracking dưới `OCR_REVIEW_ROOT/tracking/` cũng được đưa vào snapshot
+nếu có tham chiếu trong bảng `tracking_images`, và được kiểm SHA-256 khi verify/restore.
+Video nguồn không nằm trong archive này; cần giữ hoặc sao lưu riêng để phát lại.
+
+Snapshot cũng bao gồm ảnh trong bảng safety_images và layout_images nếu có,
+với kiểm tra checksum. Lịch sử sự kiện nằm trong SQLite; video vẫn sao lưu riêng.

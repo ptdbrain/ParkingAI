@@ -805,6 +805,15 @@
       "size": 5465235,
       "license": "AGPL-3.0",
       "source": "https://huggingface.co/morsetechlab/yolov11-license-plate-detection"
+    },
+    {
+      "key": "fire_smoke_detector",
+      "path": "models/public/fire-smoke-yolov8n.pt",
+      "url": "https://huggingface.co/rabahdev/fire-smoke-yolov8n/resolve/13017fe8af477c25f5298d168e2dfede4b000753/best.pt",
+      "sha256": "b91633799ceb052c814b4f8b77a37efc9a40f002d528df97d74463585fa4f28f",
+      "size": 6229802,
+      "license": "AGPL-3.0",
+      "source": "https://huggingface.co/rabahdev/fire-smoke-yolov8n"
     }
   ]
 }

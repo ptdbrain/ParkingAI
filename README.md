@@ -32,6 +32,20 @@ database riêng. [Báo cáo thực nghiệm](docs/PUBLIC_TEST_RESULTS.md) ghi k�
 Các lệnh chuẩn bị dữ liệu/huấn luyện dưới đây dành cho việc tái huấn luyện;
 không cần chạy lại khi đã có hai checkpoint ANPR hoạt động.
 
+## Tracking xe theo video/camera
+
+Tracking xe liên tục theo nguồn, ID và quỹ đạo trên preview, API tọa độ và CLI
+xuất video/JSONL: xem [TRACKING.md](docs/TRACKING.md). Có thể chạy chỉ tracking
+với `regions: []`, không cần vẽ ô đỗ; ID không tham gia tính phí. Có hỗ trợ ROI
+đa giác, Re-ID theo track và tab **Lịch sử tracking** để xem lại quỹ đạo/video file.
+
+## An toàn và gợi ý đỗ
+
+Cảnh báo theo vùng/quỹ đạo, nhánh người và khói/lửa tùy chọn; gợi ý ô trống
+đúng quyền và đề xuất vùng từ vạch có người duyệt. Xem
+[SAFETY_AND_PARKING_ADVICE.md](docs/SAFETY_AND_PARKING_ADVICE.md) để cấu hình,
+đọc điều kiện kích hoạt và giới hạn của từng chức năng.
+
 ## Duyệt nhãn và xác nhận xe ra
 
 Dashboard có tab **Duyệt biển số** để kiểm tra crop/ảnh gốc, lưu nhãn và lịch sử,

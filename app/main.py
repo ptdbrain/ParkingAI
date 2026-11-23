@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -22,7 +23,12 @@ from app.http import RequestGuard
 from app.intelligence import VehicleIntelligence
 from app.ocr_review import OCRReviewStore
 from app.ocr_review_api import mount_review_routes
+from app.parking_advice import ParkingAdvice
+from app.safety import SafetyService
+from app.safety_api import safety_router
+from app.safety_worker import SafetyWorker
 from app.system_status import SystemMonitor
+from app.track_api import tracking_router
 
 if TYPE_CHECKING:
     import numpy as np
@@ -91,7 +97,8 @@ class InvoicePaymentRequest(BaseModel):
 
 class CameraRegionRequest(BaseModel):
     spot_id: str = Field(min_length=1)
-    bbox: list[float] = Field(min_length=4, max_length=4)
+    bbox: list[float] | None = Field(default=None, min_length=4, max_length=4)
+    polygon: list[tuple[float, float]] | None = Field(default=None, min_length=3, max_length=8)
 
 
 class CameraRequest(BaseModel):
@@ -99,7 +106,7 @@ class CameraRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     source_type: str
     source: str | None = Field(default=None, min_length=1, max_length=2048)
-    regions: list[CameraRegionRequest] = Field(min_length=1, max_length=100)
+    regions: list[CameraRegionRequest] = Field(default_factory=list, max_length=100)
     autostart: bool = False
 
 
@@ -174,16 +181,34 @@ def create_app(provider: PipelineProvider | None = None, parking_store: ParkingS
     intelligence = VehicleIntelligence(parking_store, settings)
     cameras = CameraService(parking_store, provider, settings, intelligence=intelligence)
 
+    safety = SafetyService(parking_store, settings.ocr_review_root)
+    safety.interval = settings.camera_interval
+    safety.worker = SafetyWorker(
+        safety, Path(os.getenv("SAFETY_DETECTOR_WEIGHTS", "models/public/fire-smoke-yolov8n.pt"))
+    )
+    cameras.safety = safety
+    advice = ParkingAdvice(parking_store, cameras, safety)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         from starlette.concurrency import run_in_threadpool
 
+        safety.cleanup()
+        # Restore opt-in model state before autostarting cameras.
+        if any(z.get("enabled", True) and {"fire", "smoke"}.intersection(z["rules"]) for z in safety.zones()):
+            try:
+                safety.worker.load()
+            except Exception as exc:
+                safety.worker.error = type(exc).__name__
         intelligence.start()
         await run_in_threadpool(cameras.startup)
         try:
             yield
         finally:
             await run_in_threadpool(cameras.shutdown)
+            await run_in_threadpool(safety.worker.shutdown)
+            await run_in_threadpool(safety.shutdown)
+            await run_in_threadpool(advice.pool.shutdown, True)
             await run_in_threadpool(intelligence.shutdown)
             await run_in_threadpool(provider.close)
 
@@ -193,6 +218,10 @@ def create_app(provider: PipelineProvider | None = None, parking_store: ParkingS
         lifespan=lifespan,
     )
     app.add_middleware(RequestGuard, api_key=settings.api_key, max_bytes=settings.max_request_bytes)
+    app.include_router(tracking_router(cameras, intelligence))
+    app.include_router(safety_router(cameras, safety, advice, decode_image))
+    app.state.safety = safety
+    app.state.advice = advice
     app.state.cameras = cameras
     app.state.intelligence = intelligence
     app.state.parking_store = parking_store
@@ -203,7 +232,18 @@ def create_app(provider: PipelineProvider | None = None, parking_store: ParkingS
 
     @app.get("/parking/system/health")
     def system_health():
-        return monitor.snapshot(provider, cameras, intelligence, parking_store)
+        data = monitor.snapshot(provider, cameras, intelligence, parking_store)
+        data["safety"] = safety.status()
+        if (
+            any(z.get("enabled", True) and {"smoke", "fire"}.intersection(z["rules"]) for z in safety.zones())
+            and not data["safety"]["ready"]
+        ):
+            data["warnings"].append("Fire/smoke analysis unavailable; danger state is unverified")
+            data["status"] = "degraded"
+        if data["safety"].get("behavior_error"):
+            data["warnings"].append("Safety rule processing failed; incident state is unverified")
+            data["status"] = "degraded"
+        return data
 
     @app.get("/parking/departures")
     def departure_reviews(pending_only: bool = True):
@@ -217,6 +257,7 @@ def create_app(provider: PipelineProvider | None = None, parking_store: ParkingS
             return parking_store.resolve_departure(review_id, **payload.model_dump(exclude={"confirmed"}))
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
+
     dashboard_path = Path(__file__).resolve().parent.parent / "frontend"
     if dashboard_path.exists():
         app.mount("/dashboard", StaticFiles(directory=dashboard_path, html=True), name="dashboard")
@@ -506,7 +547,14 @@ def create_app(provider: PipelineProvider | None = None, parking_store: ParkingS
                     request.name,
                     request.source_type,
                     source,
-                    tuple(CameraRegion(r.spot_id, tuple(r.bbox)) for r in request.regions),
+                    tuple(
+                        CameraRegion(
+                            r.spot_id,
+                            tuple(r.bbox) if r.bbox is not None else None,
+                            tuple(r.polygon) if r.polygon is not None else None,
+                        )
+                        for r in request.regions
+                    ),
                     request.autostart,
                 )
             )
@@ -536,6 +584,13 @@ def create_app(provider: PipelineProvider | None = None, parking_store: ParkingS
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         return Response(status_code=204)
+
+    @app.get("/cameras/{camera_id}/tracks")
+    def camera_tracks(camera_id: str):
+        try:
+            return cameras.tracks(camera_id)
+        except ValueError as exc:
+            raise HTTPException(404, str(exc)) from exc
 
     @app.get("/cameras/{camera_id}/snapshot")
     def camera_snapshot(camera_id: str):

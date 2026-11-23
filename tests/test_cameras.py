@@ -286,3 +286,104 @@ def test_restarted_callers_share_one_model_thread_and_provider_can_reopen(setup)
         assert provider.recognize(np.zeros((20, 20, 3), np.uint8)).plates
     finally:
         provider.close()
+
+
+def test_tracking_without_rois_has_no_parking_side_effects_and_restart_gets_new_session(setup):
+    store, service, config = setup
+    store.simulate_observation("A")
+    session = store.active_session("A")
+    config = replace(config, regions=())
+    service.save(config)
+
+    class MovingPipeline:
+        def __init__(self):
+            self.frames = 0
+
+        def recognize(self, image):
+            self.frames += 1
+            x = 50 + self.frames % 100
+            return ANPRResult(640, 480, 1, [], [VehicleDetection([x, 100, x + 80, 180], 0.9, "car")])
+
+    service.provider._pipeline = MovingPipeline()
+    service.capture_factory = lambda config: FakeCapture()
+    try:
+        service.start("north")
+        deadline = time.monotonic() + 3
+        while service.status("north")["processed_frames"] < 4 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        tracks = service.tracks("north")
+        assert tracks["tracks"][0]["hits"] >= 4
+        assert tracks["tracks"][0]["confirmed"]
+        assert len(tracks["tracks"][0]["trajectory"]) >= 4
+        assert "tracks" not in service.status("north")["tracking"]
+        assert service.snapshot("north").startswith(b"\xff\xd8")
+        service.stop("north")
+        stopped = service.tracks("north")
+        assert not stopped["tracks"] and stopped["recent_tracks"][0]["end_reason"] == "stopped"
+        service.start("north")
+        deadline = time.monotonic() + 3
+        while not service.tracks("north").get("tracks") and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert service.tracks("north")["session_id"] != tracks["session_id"]
+        assert store.active_session("A")["id"] == session["id"]
+        assert store.dashboard_spots()[0]["status"] == "occupied"
+        assert store.revenue_report()["paid_amount"] == 0
+    finally:
+        service.stop("north")
+        service.provider.close()
+
+
+def test_tracking_api_is_authenticated_scoped_and_accepts_no_regions(setup):
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    store, service, _ = setup
+    settings = replace(service.settings, api_key="tracking-unit-test")
+    provider = PipelineProvider(settings)
+    with TestClient(create_app(provider, store)) as client:
+        headers = {"X-API-Key": settings.api_key}
+        assert client.get("/cameras/north/tracks").status_code == 401
+        assert client.get("/cameras/missing/tracks", headers=headers).status_code == 404
+        response = client.post("/cameras", headers=headers, json={
+            "camera_id": "north", "name": "Tracking only", "source_type": "webcam", "source": "0",
+        })
+        assert response.status_code == 201
+        assert response.json()["regions"] == []
+        tracks = client.get("/cameras/north/tracks", headers=headers).json()
+        assert tracks["session_id"] is None and tracks["tracks"] == []
+
+
+def test_file_tracking_timestamps_follow_video_frames_even_when_processing_is_slow(setup):
+    _, service, config = setup
+    config = replace(config, regions=())
+
+    class FiniteCapture(FakeCapture):
+        def __init__(self):
+            super().__init__()
+            self.frames = 0
+
+        def read(self):
+            self.frames += 1
+            return (True, np.zeros((480, 640, 3), np.uint8)) if self.frames <= 4 else (False, None)
+
+    class SlowPipeline:
+        def recognize(self, frame):
+            time.sleep(0.03)
+            return ANPRResult(640, 480, 1, [], [VehicleDetection([50, 100, 130, 180], 0.9, "car")])
+
+    (service.settings.camera_media_root / "clock.mp4").write_bytes(b"fixture")
+    config = replace(config, source_type="file", source="clock.mp4")
+    service.provider._pipeline = SlowPipeline()
+    service.capture_factory = lambda config: FiniteCapture()
+    service.save(config)
+    try:
+        service.start("north")
+        service._runtimes["north"].thread.join(timeout=3)
+        tracks = service.tracks("north")
+        assert tracks["camera_state"] == "ended"
+        assert tracks["recent_tracks"][0]["end_reason"] == "end_of_video"
+        assert [p["time_seconds"] for p in tracks["recent_tracks"][0]["trajectory"]] == [0, 0.04, 0.08, 0.12]
+    finally:
+        service.stop("north")
+        service.provider.close()

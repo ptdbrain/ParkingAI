@@ -17,6 +17,12 @@ class VehicleDetection:
 
 
 @dataclass(frozen=True, slots=True)
+class PersonDetection:
+    bbox: list[int]
+    confidence: float
+
+
+@dataclass(frozen=True, slots=True)
 class OCRResult:
     text: str
     confidence: float
@@ -40,6 +46,8 @@ class ANPRResult:
     plates: list[PlateRecognition]
     # None means occupancy was not evaluated; [] means it was evaluated and no vehicle was found.
     vehicles: list[VehicleDetection] | None = None
+
+    people: list[PersonDetection] | None = None
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)

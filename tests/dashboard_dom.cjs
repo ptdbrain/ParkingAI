@@ -12,11 +12,14 @@ w.fetch=async(path,options)=>{
   return response;
 };
 w.prompt=()=> 'cash';w.confirm=()=>true;
-w.HTMLCanvasElement.prototype.getContext=()=>({clearRect(){},fillRect(){},drawImage(){},strokeRect(){},fillText(){}});
+w.HTMLMediaElement.prototype.pause=()=>{};
+w.HTMLCanvasElement.prototype.getContext=()=>({clearRect(){},fillRect(){},drawImage(){},strokeRect(){},fillText(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},stroke(){}});
 w.URL.createObjectURL=()=> 'blob:synthetic-ui-fixture';w.URL.revokeObjectURL=()=>{};
 w.eval(fs.readFileSync('frontend/app.js','utf8'));
 w.eval(fs.readFileSync('frontend/ocr-review.js','utf8'));
 w.eval(fs.readFileSync('frontend/runtime-ui.js','utf8'));
+w.eval(fs.readFileSync('frontend/tracking-ui.js','utf8'));
+w.eval(fs.readFileSync('frontend/safety-ui.js','utf8'));
 const $=s=>w.document.querySelector(s);
 async function until(fn) {for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,30));}throw Error('Timed out: '+fn.toString()+'; message='+$('#message').textContent);}
 (async()=>{
@@ -77,6 +80,24 @@ async function until(fn) {for(let i=0;i<100;i++){if(fn())return;await new Promis
   assert.equal(camera.elements.name.value,'Camera <img src=x>');
   const deleteCamera=[...$('#camera-list').querySelectorAll('button')].find(b=>b.textContent==='Xóa');deleteCamera.click();
   await until(()=>$('#camera-list').textContent.includes('Chưa có camera'));
+  $('#new-camera').click();
+  Object.entries({camera_id:'dom-tracking',name:'Tracking không vùng đỗ',source_type:'webcam',source:'0'}).forEach(([k,v])=>camera.elements[k].value=v);
+  assert.equal($('#camera-regions').children.length,0);
+  camera.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+  await until(()=>$('#camera-list').textContent.includes('Tracking không vùng đỗ'));
+  assert.match($('#camera-list').textContent,/ID và quỹ đạo/);
+  [...$('#camera-list').querySelectorAll('button')].find(b=>b.textContent==='Xóa').click();
+  await until(()=>$('#camera-list').textContent.includes('Chưa có camera'));
+  $('[data-tab="tracking-view"]').click();assert.equal($('#tracking-view').hidden,false);
+  $('[data-tab="safety-view"]').click();
+  await until(()=>$('#safety-events button'));
+  $('#safety-events button').click();
+  await until(()=>!$('#safety-action').hidden&&!$('#safety-image').hidden);
+  $('#safety-reviewer').value='Synthetic safety operator';$('#safety-note').value='Synthetic event review';
+  $('#safety-action').dispatchEvent(Object.assign(new w.Event('submit',{bubbles:true,cancelable:true}),{submitter:$('#safety-action button')}));
+  await until(()=>$('#safety-events').textContent.includes('acknowledged'));
+  $('[data-tab="advice-view"]').click();$('#advice-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+  await until(()=>$('#advice-results').textContent.includes('Không có ô'));
   $('[data-tab="history-view"]').click();assert.equal($('#history-view').hidden,false);
   assert.match($('#history').textContent,/30A12345/);
   const beforeImageFailure=w.fetch;

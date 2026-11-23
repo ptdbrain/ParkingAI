@@ -6,6 +6,9 @@ Cách dùng: mỗi câu có **Nói ngắn** để trả lời trong một, hai c
 Tài liệu bám vào mã nguồn và báo cáo thử nghiệm hiện có, cập nhật ngày 18/11/2026. Những câu dùng “tôi” là lời gợi ý
 để luyện phỏng vấn; hãy điều chỉnh theo phần việc bạn thực sự làm và hiểu. Không nhận trọng số công khai là model tự
 huấn luyện, không lấy kết quả phát hiện biển làm độ chính xác OCR, và không gọi các bài thử cục bộ là vận hành production.
+Bổ sung ngày 23/11/2026: tracking, fine-tune và vận hành ở phần M–R. Phần N, P và Q chứa số liệu HOÀN TOÀN GIẢ ĐỊNH
+để luyện đọc báo cáo; không phải kết quả dự án, không có lần train, checkpoint hoặc log tương ứng. Phần R giải thích
+các quyết định kỹ thuật dựa trên code hiện có, không bổ sung thành tích triển khai hoặc benchmark mới.
 
 ## A. Tổng quan
 
@@ -256,7 +259,7 @@ Nếu hỏi sâu: Theo thứ tự: (1) nhãn đầy đủ chuỗi biển, hiện
 | Giữ luồng gọi model ổn định | Gọi từ thread camera -> executor suy luận dùng chung, tồn tại qua restart camera | Bài bốn worker 10 phút, 40 lỗi đọc, ba lần dựng lại service | Chưa thể quy toàn bộ chênh lệch RAM cho thay đổi này. |
 | Thử padding và ghép hai dòng | Không tăng exact match; ghép hai dòng còn giảm 25/36 -> 22/36 | Tám cấu hình, 18 validation + 18 comparison | Không nói “đã nâng accuracy OCR”; cấu hình runtime được giữ nguyên. |
 | Sửa phân loại SUV trong prompt | Mô tả SUV nhưng loại `unknown` -> `car` | Một ảnh thật, prompt v1/v2 | Chưa có benchmark độ chính xác loại xe hay hãng/model. |
-| Kiểm thử mã nguồn | 117 test pytest đạt; Ruff, DOM và Chrome desktop/mobile đạt ở lần kiểm tra đã ghi nhận | Báo cáo và test trong repo | Số test không phải accuracy, số người dùng hay bằng chứng production. |
+| Kiểm thử mã nguồn | Sau bổ sung tracking: 176 test pytest đạt; Ruff và kiểm tra DOM đạt | Test trong repo; `docs/TRACKING.md` | Số test không phải accuracy, số người dùng hay bằng chứng production. |
 
 Các số liệu ở đây mô tả những lần chạy đã ghi nhận, không phải cam kết hiệu năng hiện tại trên mọi máy.
 Nếu mã hoặc môi trường đổi, chạy lại rồi cập nhật; không giữ con số đẹp chỉ vì nó đã xuất hiện trong tài liệu.
@@ -341,3 +344,299 @@ Các lệnh model thật, cấu hình public profile và chạy soak một giờ
 - Không gộp kết quả detector, OCR, Re-ID, VLM và nghiệp vụ thành một tỷ lệ accuracy chung.
 - Tài liệu `docs/PROJECT_INTERVIEW.md` mô tả phần ANPR ở giai đoạn trước; dùng tài liệu này và hướng dẫn vận hành để
   trình bày phạm vi hiện tại. Trước buổi phỏng vấn, kiểm tra lại báo cáo và thay “tôi” bằng mô tả đúng trách nhiệm thực tế.
+
+## M. Hiện trạng Re-ID, VLM và tracking — câu trả lời dùng cho dự án này
+
+**32. Bạn đã fine-tune Re-ID hoặc VLM chưa?**
+Nói ngắn: Hiện tôi tích hợp checkpoint đã huấn luyện sẵn. Phần việc đã thực hiện là tiền xử lý, trích đặc trưng,
+đối chiếu ngoại hình, structured output, hàng đợi và kiểm thử tích hợp; chưa có kết quả fine-tune Re-ID/VLM riêng.
+Nếu hỏi sâu: Re-ID dùng OSNet `vehicle-reid-0001`, embedding 512 chiều chuẩn hóa L2, so cosine với lịch sử cùng phiên bản
+model. VLM dùng Qwen3-VL 4B Instruct qua Ollama, prompt có phiên bản và schema kiểm tra kết quả. Thêm embedding vào
+database không cập nhật trọng số. Sửa prompt cũng khác fine-tune. Tôi có thể giải thích kế hoạch đánh giá/fine-tune,
+nhưng không trình bày kế hoạch đó thành một lần huấn luyện đã chạy.
+
+**33. Tracking mới có dùng Re-ID để giữ ID không?**
+Nói ngắn: Chưa. Tracker hiện ghép các phát hiện bằng dự đoán chuyển động tâm hộp và chi phí hình học toàn cục.
+Re-ID đang là nhánh đối chiếu ngoại hình độc lập, chưa tham gia bộ ghép ID từng frame.
+Nếu hỏi sâu: Mỗi camera có tracker riêng, ID đầy đủ gồm camera, phiên worker và số track. Có trạng thái tentative,
+tracked, lost, cùng quỹ đạo các tâm xe đã quan sát. Mất dấu quá timeout hoặc gián đoạn nguồn kết thúc track; restart
+tạo phiên mới. Có thể chỉ tracking với `regions: []`, nhưng chế độ này chưa tự gửi từng track sang Re-ID/VLM.
+Không lấy 144 ID tạo trên video công khai làm 144 xe thực tế; chưa có nhãn để đo ID switch, IDF1 hoặc HOTA.
+
+**34. Vì sao chưa huấn luyện ngay?**
+Nói ngắn: Tôi cần biết lỗi đến từ crop, góc camera, ngưỡng hay bản thân model trước khi đầu tư fine-tune.
+Nếu hỏi sâu: Nhánh tự động hiện cắt theo ROI chỗ đỗ, có thể chứa nền hoặc hơn một xe nếu cấu hình vùng chưa tốt.
+Ưu tiên tiếp là chọn crop riêng từng xe từ track, lọc ảnh quá mờ/nhỏ, thu nhãn danh tính và đo baseline. Với Re-ID,
+đánh giá cùng/khác xe và ghép nhầm; với VLM, đo riêng loại, màu, hãng/model và mức trả thông tin không có bằng chứng.
+Ngưỡng cosine 0,8 và confidence VLM không phải xác suất đúng đã hiệu chuẩn. Nếu trọng tâm là xe máy, cần bộ đánh giá
+riêng thay vì mặc định chất lượng từ ô tô sẽ chuyển sang được.
+
+**35. Điều gì đã được xác minh với model thật?**
+Nói ngắn: Đã chạy Re-ID tạo vector hợp lệ, VLM trả kết quả qua API và lưu SQLite; đã kiểm tra giảm gọi lặp và tính
+độc lập với doanh thu. Chưa có benchmark độ chính xác Re-ID/VLM trên tập có nhãn tại bãi.
+Nếu hỏi sâu: Xem `runs/public_test/run-008-occupancy-dedup/results.json`. Tracking có bài riêng tại
+`runs/tracking/public-video-002/` và `runs/tracking/api-smoke-001/results.json`: xuất video/JSONL, endpoint quỹ đạo,
+preview và dừng nguồn. Những bằng chứng này kiểm tra việc tích hợp hoạt động, không chứng minh đã fine-tune model.
+
+## N. Tình huống fine-tune GIẢ ĐỊNH — chỉ dùng luyện phân tích, không phải thành tích dự án
+
+TOÀN BỘ dữ liệu, cỡ mẫu và số đo trong phần N đều được đặt ra để luyện phỏng vấn. Không có lần huấn luyện tương ứng.
+Khi dùng phải mở đầu: “Nếu được giao fine-tune, tôi sẽ thiết kế đánh giá như sau; các số dưới đây chỉ là ví dụ.”
+Không chuyển các số này vào CV, bảng kết quả thực nghiệm hoặc câu kể “tôi đã đạt...” của dự án hiện tại.
+
+**36. Nếu được giao fine-tune Re-ID, bạn chuẩn bị dữ liệu thế nào?**
+Nói ngắn: Tôi cần ảnh cùng một xe ở nhiều thời điểm/góc nhìn và ảnh các xe khác nhau nhưng dễ nhầm.
+Tôi chia theo danh tính xe trước khi train để không đánh giá bằng chính những xe đã học.
+Nếu hỏi sâu — ví dụ thiết kế GIẢ ĐỊNH: 200 danh tính, mỗi xe 8 ảnh, tổng 1.600 ảnh. Chia 120 xe train (960 ảnh),
+40 xe validation (320 ảnh), 40 xe test (320 ảnh). Các nhóm xe không giao nhau; loại ảnh gần trùng. Trong test, chọn
+một ảnh query/xe (40 query), bảy ảnh còn lại/xe làm gallery (280 ảnh), ưu tiên khác camera hoặc thời điểm với query.
+Thiết kế này chỉ khả thi khi dữ liệu thật có các góc/thời điểm tương ứng; không tự suy ra danh tính từ dự đoán model.
+
+**37. Bạn chọn loss và chiến lược train Re-ID thế nào?**
+Nói ngắn: Tôi sẽ cân nhắc kết hợp loss phân loại danh tính với triplet loss, rồi so với baseline pretrained.
+Đây là phương án đề xuất, chưa phải cấu hình đã chạy trong repository.
+Nếu hỏi sâu: Loss phân loại học phân biệt các ID trong train; triplet loss hướng embedding cùng xe gần nhau và khác xe
+xa nhau. Batch cần nhiều danh tính và nhiều ảnh mỗi danh tính; các xe cùng màu/model là ca âm khó cần kiểm tra nhãn.
+Chọn checkpoint theo validation, không theo test. Nếu đổi trọng số, phải tạo lại gallery embedding theo model mới;
+không ghép vector cũ/mới như thể cùng không gian đặc trưng. Repo hiện chưa có training entry point Re-ID cho phương án này.
+
+**38. Hãy phân tích một bảng kết quả Re-ID sau fine-tune.**
+Nói ngắn: Với bảng GIẢ ĐỊNH dưới đây, tôi sẽ nói khả năng truy hồi tốt hơn, nhưng vẫn cần xem lỗi theo điều kiện ảnh
+và kiểm tra độ tin cậy của kết quả trước khi dùng để nối danh tính tự động.
+
+BẢNG GIẢ ĐỊNH, KHÔNG PHẢI SỐ ĐO DỰ ÁN:
+| Chỉ số minh họa | Baseline giả định | Fine-tuned giả định |
+| --- | --- | --- |
+| Rank-1 trên 40 query giả định | 28/40 = 70,0% | 33/40 = 82,5% |
+| mAP trên cùng query/gallery giả định | 64,2% | 75,6% |
+| Ghép nhầm trên 200 cặp khác xe giả định | 12/200 = 6,0% | 5/200 = 2,5% |
+
+Nếu hỏi sâu: Rank-1 tăng 12,5 ĐIỂM PHẦN TRĂM, không phải tăng 12,5% tương đối. Chỉ thêm năm query đúng trên mẫu nhỏ
+chưa đủ để kết luận ổn định trong mọi bối cảnh. mAP đánh giá thứ hạng của nhiều ảnh đúng trong gallery, khác rank-1.
+Tỷ lệ ghép nhầm cần ngưỡng được chọn trên validation và báo cùng tỷ lệ bỏ sót; không thể giảm ghép nhầm bằng cách
+từ chối mọi cặp rồi tuyên bố tốt hơn. Các tỷ lệ trong bảng là số đặt ra, không tính từ file dữ liệu hoặc kết quả train.
+
+**39. Re-ID tốt hơn có bảo đảm tracking tốt hơn không?**
+Nói ngắn: Không. Tôi cần đo cả retrieval riêng lẻ và tracking sau tích hợp, vì lỗi crop, detector và thời gian cũng
+ảnh hưởng đến ghép ID.
+Nếu hỏi sâu: Tôi sẽ so ba cấu hình trên cùng video có nhãn: hình học hiện tại, hình học + Re-ID pretrained,
+hình học + Re-ID fine-tuned. Giữ các điều kiện còn lại tương đương, đo ID switch, IDF1/HOTA và độ trễ. Chỉ dùng ngoại
+hình khi điều kiện chuyển động/thời gian hợp lý; hai xe giống nhau không được ghép chỉ vì cosine cao. Tất cả các
+bài so sánh này là kế hoạch, hiện chưa có số đo trong dự án.
+
+**40. Bạn có fine-tune VLM ngay không?**
+Nói ngắn: Tôi sẽ đo pretrained và cải thiện crop/prompt trước. Chỉ cân nhắc fine-tune khi lỗi còn lặp lại trên bộ
+đánh giá đại diện và có dữ liệu ảnh–nhãn đủ tin cậy.
+Nếu hỏi sâu: Tôi có thể đề xuất LoRA, tức học các adapter nhỏ thay vì cập nhật toàn bộ trọng số. Tuy nhiên repo hiện
+chỉ chạy suy luận Ollama, không có pipeline fine-tune VLM. Cần kiểm tra framework, checkpoint phục vụ huấn luyện,
+bộ nhớ và đường chuyển model sang runtime; không coi file GGUF lượng tử hóa đang chạy là một bộ huấn luyện sẵn có.
+Đầu ra cần cho phép unknown/null khi ảnh không đủ bằng chứng, đặc biệt với hãng và model xe.
+
+**41. Hãy phân tích một bảng kết quả VLM giả định.**
+Nói ngắn: Tôi so cả phương án chỉ sửa prompt với phương án fine-tune để biết cải thiện đến từ đâu và có đáng chi phí.
+
+BẢNG GIẢ ĐỊNH trên cùng 100 ảnh có nhãn, KHÔNG PHẢI SỐ ĐO DỰ ÁN:
+| Chỉ số minh họa | Pretrained giả định | Sửa prompt giả định | LoRA giả định |
+| --- | --- | --- | --- |
+| Phân loại đúng loại xe | 84/100 | 90/100 | 91/100 |
+| Nhãn màu khớp đáp án đã duyệt | 72/100 | 81/100 | 82/100 |
+| Ảnh có ít nhất một khẳng định không đủ bằng chứng | 18/100 | 8/100 | 7/100 |
+
+Nếu hỏi sâu: Trong ví dụ này, phần lớn cải thiện đến từ prompt; LoRA chỉ thêm một trường hợp đúng ở từng chỉ số.
+Tôi chưa kết luận fine-tune có lợi chỉ từ chênh lệch nhỏ đó. Cần quy tắc chấm màu/unknown rõ ràng, người duyệt nhãn,
+đánh giá theo ngày/đêm và góc nhìn; ảnh thiếu bằng chứng không nên bị ép đoán. Prompt/checkpoint chọn trên validation,
+test giữ riêng và không được dùng để chỉnh tiếp. Bảng này không chứng minh đã giảm lỗi hay tăng accuracy trong repo.
+
+**42. Fine-tune có làm VLM nhanh hơn không?**
+Nói ngắn: Không thể kết luận như vậy từ accuracy. Tôi phải đo latency riêng trên cùng máy, đầu vào và cấu hình sinh.
+Nếu hỏi sâu: Phân biệt chất lượng đầu ra với thời gian xử lý, độ dài câu trả lời, lượng tử hóa và tải hàng đợi.
+Với dự án hiện tại, bằng chứng là các lần chạy CPU mất hàng chục giây/ảnh và cơ chế giảm gọi lặp đã hoạt động.
+Không có con số latency sau fine-tune vì chưa chạy fine-tune. Không lấy tốc độ từ bảng giả định hoặc benchmark hãng.
+
+## O. Khi nhà tuyển dụng yêu cầu bằng chứng fine-tune
+
+**43. Cho xem checkpoint, log hoặc lệnh train được không?**
+Nói ngắn: Với Re-ID/VLM của dự án hiện tại, tôi có thể mở code tích hợp và kết quả suy luận; chưa có checkpoint/log
+fine-tune riêng. Phần N là bài tập giả định để giải thích cách thiết kế và đọc một thí nghiệm.
+Nếu hỏi sâu: Một kết quả fine-tune thật cần có dữ liệu và cách chia có thể kiểm tra, cấu hình train, checkpoint/checksum,
+phiên bản code, log và báo cáo baseline/candidate trên cùng bộ đánh giá. Không tạo file giả để thay thế các bằng chứng đó.
+Khi có lần chạy thật, thêm kết quả vào báo cáo thực nghiệm rồi cập nhật tài liệu, thay vì bỏ nhãn giả định khỏi phần N.
+
+**44. Trả lời gọn trong 30 giây về phần AI của bạn?**
+Nói ngắn: Tôi tích hợp ANPR, detector xe, tracking hình học, Re-ID và VLM vào một hệ thống quản lý bãi đỗ. Phần đã
+kiểm chứng là suy luận và luồng nghiệp vụ; fine-tune Re-ID/VLM là hướng tiếp theo sau khi có nhãn đánh giá phù hợp.
+Nếu hỏi sâu: Tôi giải thích được lựa chọn model, xử lý ảnh, vòng đời ID, hàng đợi và chỉ số cần đo. Tôi phân biệt
+được thay prompt, điều chỉnh ngưỡng, xây gallery và cập nhật trọng số; không gọi tất cả các việc đó là huấn luyện model.
+
+## P. YOLO và OCR — kịch bản huấn luyện, số liệu HOÀN TOÀN GIẢ ĐỊNH
+
+Phần P là bài tập tình huống: “Nếu cần cải thiện detector/OCR, bạn sẽ làm gì và đọc kết quả ra sao?”. Các số dưới đây
+được đặt ra, không lấy từ một lần train. Không thay thế số liệu thật 85 ảnh Việt Nam hoặc 36 ảnh OpenALPR ở phần F.
+
+**45. Bạn sẽ chuẩn bị dữ liệu cho YOLO và OCR như thế nào?**
+Nói ngắn: Tôi giữ ảnh nguồn, bbox và chuỗi biển đúng liên kết với nhau; chia dữ liệu trước khi tạo crop hoặc tăng cường.
+Ví dụ thiết kế GIẢ ĐỊNH: 3.000 ảnh nguồn, mỗi ảnh một biển có nhãn, chia 2.000 train, 500 validation và 500 test.
+Nếu hỏi sâu: Chia theo nhóm xe, phiên quay hoặc nguồn camera để giảm trùng lặp, không trộn ngẫu nhiên các frame liền
+kề. Validation dùng chọn checkpoint và ngưỡng; test chỉ chốt kết quả sau khi cấu hình đã cố định. Detector học bbox,
+OCR học chuỗi trên crop. Dữ liệu cần bao phủ biển một/hai dòng, ngày/đêm, mờ, lóa, nghiêng và nền dễ gây nhầm.
+Số 3.000 là ví dụ chia dữ liệu, không phải dataset hiện đã thu thập hoặc quy mô tối thiểu bảo đảm model tốt.
+
+**46. Nếu fine-tune YOLO, cấu hình và tiêu chí chọn model là gì?**
+Nói ngắn: Tôi bắt đầu từ checkpoint pretrained, dùng validation để chọn model và kiểm tra cả precision/recall lẫn AP.
+Nếu hỏi sâu: Code hiện có `training/train_detector.py`; mặc định YOLO11n, 100 epoch, ảnh 640, batch 16, patience 20.
+Đó là mặc định trong script, không phải mô tả một lần train đã chạy đủ 100 epoch. Khi có GPU/RAM khác, tôi sẽ chọn
+batch phù hợp, ghi cấu hình thật và lưu checkpoint tốt nhất. Với bài biển số, cần phân tích ảnh có biển nhỏ và ca nền
+giống biển; tăng ảnh đầu vào hoặc model lớn hơn chỉ là giả thuyết cần đối chứng về chất lượng và chi phí suy luận.
+
+**47. Đọc kết quả detector sau fine-tune như thế nào?**
+Nói ngắn: Trong ví dụ GIẢ ĐỊNH này, model giảm cả bỏ sót và dự đoán dư trên cùng 500 biển có nhãn; tôi vẫn cần xem
+kết quả theo điều kiện ảnh và đo toàn pipeline để biết OCR có thực sự hưởng lợi.
+
+BẢNG GIẢ ĐỊNH, KHÔNG PHẢI SỐ ĐO DỰ ÁN; ghép bbox một-một tại IoU >= 0,5:
+| Chỉ số minh họa | Baseline giả định | Fine-tuned giả định |
+| --- | --- | --- |
+| TP / FP / FN | 440 / 40 / 60 | 465 / 25 / 35 |
+| Precision | 440/480 = 91,67% | 465/490 = 94,90% |
+| Recall | 440/500 = 88,00% | 465/500 = 93,00% |
+
+Nếu hỏi sâu: Recall tăng 5 điểm phần trăm; số biển bỏ sót giảm 25 trường hợp. Precision/recall ở một ngưỡng không
+thay thế mAP trên nhiều ngưỡng; bbox khớp IoU 0,5 cũng chưa bảo đảm crop đủ tốt cho OCR. Ngưỡng confidence phải chọn
+trên validation theo đánh đổi bỏ sót/dự đoán dư. Các phép chia trên chỉ kiểm tra tính nhất quán của ví dụ giả định,
+không chứng minh repository đã đạt các mức này sau fine-tune.
+
+**48. Bạn sẽ train hay fine-tune OCR?**
+Nói ngắn: Phải phân biệt rõ. Script CRNN hiện khởi tạo model mới; để gọi là fine-tune cần nạp checkpoint tương thích
+và có bằng chứng trọng số đã được cập nhật từ checkpoint đó.
+Nếu hỏi sâu: `training/train_ocr.py` hiện tạo CRNN-BiLSTM-CTC, dùng AdamW, CTC loss, batch mặc định 32, learning rate
+1e-3 và tối đa 50 epoch. Chọn checkpoint theo exact match, rồi character accuracy và validation loss. Script hiện chưa
+có tham số nạp checkpoint OCR ban đầu để fine-tune; cần bổ sung bước đó nếu thật sự triển khai phương án này.
+Checkpoint CCT ONNX đang dùng trong public profile không nạp trực tiếp vào CRNN vì khác kiến trúc/đầu ra. Không gọi
+việc thay backend sang CCT, đổi padding hoặc sửa giải mã là fine-tune OCR.
+
+**49. Nếu OCR có kết quả tốt hơn, bạn trình bày ra sao?**
+Nói ngắn: Tôi báo exact match và CER trên cùng bộ crop có nhãn, sau đó báo riêng khả năng đọc từ ảnh nguồn.
+
+BẢNG GIẢ ĐỊNH trên 500 crop test, KHÔNG PHẢI KẾT QUẢ DỰ ÁN:
+| Chỉ số minh họa | OCR baseline giả định | OCR candidate giả định |
+| --- | --- | --- |
+| Chuỗi biển đúng hoàn toàn | 425/500 = 85,0% | 455/500 = 91,0% |
+| CER tổng hợp | 3,2% | 1,8% |
+
+Nếu hỏi sâu: CER thấp hơn nhưng sai một ký tự vẫn làm biển không khớp hoàn toàn. Cần cùng chính sách chuẩn hóa chuỗi,
+không dùng tên file hoặc đầu ra model làm nhãn. Tách lỗi O/0, B/8, mất ký tự, hai dòng và crop không đủ biển. Với
+checkpoint mới, đánh giá cả các ca bị từ chối bởi ngưỡng confidence; không nâng tỷ lệ đúng bằng cách bỏ qua các ca khó
+mà không báo coverage. Trong ví dụ này chỉ có bảng minh họa, chưa có checkpoint candidate hoặc báo cáo thực nghiệm.
+
+## Q. Toàn pipeline, tracking, occupancy và tải — các bài tập số liệu GIẢ ĐỊNH
+
+Các bảng trong phần Q chỉ phục vụ luyện phỏng vấn về thiết kế thí nghiệm và đánh đổi kỹ thuật. Không phải những lần
+chạy hiện có. Không trộn chúng với số liệu thật ở phần F, `docs/PUBLIC_TEST_RESULTS.md` hoặc `docs/TRACKING.md`.
+
+**50. Làm sao biết cải thiện đến từ detector hay OCR?**
+Nói ngắn: Tôi sẽ thay từng thành phần, giữ nguyên bộ test và các điều kiện còn lại, rồi so bốn cấu hình.
+
+BẢNG ABLATION GIẢ ĐỊNH trên cùng 500 ảnh nguồn, KHÔNG PHẢI KẾT QUẢ DỰ ÁN:
+| Cấu hình minh họa | Đọc đúng bbox và toàn biển |
+| --- | --- |
+| Detector baseline + OCR baseline | 400/500 = 80,0% |
+| Detector candidate + OCR baseline | 412/500 = 82,4% |
+| Detector baseline + OCR candidate | 421/500 = 84,2% |
+| Detector candidate + OCR candidate | 435/500 = 87,0% |
+
+Nếu hỏi sâu: Ví dụ này cho thấy thay cả hai tăng 7 điểm phần trăm so với baseline. Không cộng cơ học mức tăng của
+hai phép thay riêng vì detector làm thay đổi crop và các ca OCR được chạy. Các chỉ số crop ở câu 49 giả sử dùng bbox
+nhãn gốc, nên 91% OCR không đồng nghĩa 91% từ ảnh nguồn. Khi test đã được xem để chỉnh cấu hình, lần chốt sau cần
+tập đánh giá mới. Hiện repo chưa chạy bảng ablation này với model fine-tuned.
+
+**51. Đánh giá ô trống/có xe thế nào, ngoài accuracy tổng?**
+Nói ngắn: Tôi ưu tiên đo nhầm có xe thành trống vì lỗi đó có thể tạo yêu cầu xác nhận xe ra sai.
+
+BẢNG GIẢ ĐỊNH: 250 quan sát có xe và 250 quan sát trống, KHÔNG PHẢI SỐ ĐO DỰ ÁN:
+| Chỉ số minh họa | Baseline giả định | Candidate giả định |
+| --- | --- | --- |
+| Có xe nhưng báo trống | 25/250 = 10,0% | 10/250 = 4,0% |
+| Trống nhưng báo có xe | 20/250 = 8,0% | 15/250 = 6,0% |
+| Phân loại đúng toàn bộ | 455/500 = 91,0% | 475/500 = 95,0% |
+
+Nếu hỏi sâu: Đây là phân loại hiện diện khi detector sẵn sàng, không phải accuracy biển số. Trạng thái unknown cần
+báo riêng, không gộp thành trống hoặc âm thầm loại khỏi mẫu. Nếu dùng nhiều frame gần nhau, chúng không phải hàng
+trăm sự kiện độc lập; cần đo thêm theo lượt xe và thời gian báo sai. Detector tốt hơn không bỏ được cơ chế người
+vận hành xác nhận xe ra; thay ngưỡng xác nhận qua frame là chỉnh logic, không phải fine-tune model.
+
+**52. Đánh giá tracking liên tục sau khi cải tiến ra sao?**
+Nói ngắn: Tôi dùng video có nhãn danh tính theo frame để đo giữ ID; số ID tạo ra không phải accuracy tracking.
+
+BẢNG GIẢ ĐỊNH trên cùng 10 clip có nhãn, KHÔNG PHẢI SỐ ĐO DỰ ÁN:
+| Chỉ số minh họa | Hình học baseline giả định | Hình học + Re-ID candidate giả định |
+| --- | --- | --- |
+| IDF1 | 68,2% | 77,5% |
+| Số lần đổi ID | 31 | 18 |
+| Thời gian tracker cập nhật p95 | 3 ms | 18 ms |
+
+Nếu hỏi sâu: Giảm 13 lần đổi ID có ích, nhưng cần xem có tăng ghép nhầm hai xe hoặc bỏ sót không. p95 trong ví dụ
+chỉ là bước tracking, không gồm toàn bộ detector/OCR. Phải ghi rõ phần trích Re-ID có nằm trong phép đo đó hay không;
+ví dụ bảng này giả sử có, chạy theo lịch đã cố định. Tracker hiện tại chưa nối Re-ID nên đây là phương án tương lai,
+không phải cải tiến đã triển khai. Chỉnh timeout, chi phí ghép và số điểm quỹ đạo không phải huấn luyện tracker.
+
+**53. Bạn chứng minh tối ưu hiệu năng thế nào?**
+Nói ngắn: Tôi cố định phần cứng, video, model, số luồng và chu kỳ xử lý; đo cả thời gian từng bước và độ trễ cập nhật.
+
+BẢNG HIỆU NĂNG GIẢ ĐỊNH, KHÔNG PHẢI BENCHMARK DỰ ÁN:
+Điều kiện đặt ra: cùng CPU, bốn nguồn phát lại, mỗi nguồn xử lý hai frame/giây; detector/OCR giống nhau, VLM chạy nền.
+| Chỉ số minh họa | Baseline giả định | Candidate giả định |
+| --- | --- | --- |
+| Độ trễ xử lý frame p95, từ lúc đưa vào pipeline đến khi có kết quả | 360 ms | 240 ms |
+| RSS cao nhất lấy mẫu trong cùng bài chạy 2 giờ | 1.600 MiB | 1.450 MiB |
+| Frame thực sự xử lý trong 2 giờ | 57.600 | 57.600 |
+
+Nếu hỏi sâu: 57.600 tương ứng 4 x 2 x 7.200 giây, không phải bốn nguồn 30 FPS. Nếu mất frame, số thực tế sẽ thấp hơn
+và phải ghi lại; bảng chỉ đặt tình huống không mất frame. Giảm p95 trong ví dụ là khoảng 33,3%, nhưng không suy ra
+tốc độ mọi API tăng tương ứng. Hai giờ RSS thấp hơn không đủ chứng minh không có memory leak. Hiện chỉ có bài chạy
+thật 10/15 phút và số đo ở phần F; chưa có bài 2 giờ với các kết quả minh họa này.
+
+**54. Bạn có thể nói hệ thống ổn định 24/7 sau một bài chạy dài không?**
+Nói ngắn: Một bài chạy dài chỉ là bằng chứng trong điều kiện đã đo; tôi sẽ báo thời lượng, tải, lỗi được đưa vào
+và các điều kiện đạt thay vì suy rộng thành cam kết production.
+Nếu hỏi sâu — kịch bản GIẢ ĐỊNH để thiết kế nghiệm thu: chạy video/RTSP 24 giờ, ghi các lần gián đoạn và thời gian
+phục hồi; kiểm tra không tạo phiên hoặc khoản thu trùng trong các ca kiểm tra, dữ liệu đã commit còn sau restart và
+hàng đợi không tăng kéo dài. Đó là yêu cầu đề xuất, không phải bài đã hoàn thành. Cần phân biệt lỗi đọc được giả lập,
+mất mạng thật, dừng worker, kill process và mất điện; kiểm tra được trường hợp nào thì chỉ nhận kết quả trường hợp đó.
+
+## R. Backend, dashboard và bàn giao — trả lời bằng chức năng có thật
+
+Phần R giải thích code và giới hạn hiện có. Không tạo số người dùng, bãi xe, doanh thu kinh doanh, SLA hoặc thời gian
+khôi phục giả để mô tả thành tích vận hành. Các yêu cầu mở rộng là phương án thiết kế, không phải chức năng đã có.
+
+**55. Backend bảo đảm tiền và phiên đỗ nhất quán thế nào?**
+Nói ngắn: Tôi tách mở phiên, chốt phí và ghi nhận thanh toán; dùng giao dịch và ràng buộc để chặn thao tác trùng.
+Nếu hỏi sâu: Phiên lưu đơn giá tại lúc vào, checkout tính phí theo đơn giá đó, thanh toán kiểm tra số tiền và khoản
+đã thu. Mất biển, mất camera hoặc đổi ID tracking không tự kết thúc phiên. Yêu cầu xác nhận xe ra có thể duyệt/hủy,
+cần người xác nhận, kiểm tra phiên/vị trí còn phù hợp và chặn xử lý lại yêu cầu cũ. Có kiểm thử cho các tình huống này
+trong `tests/test_departures.py` và `tests/test_parking_completion.py`. Khoản 20.000 đồng trong fixture là số kiểm tra
+biểu phí, không phải doanh thu kinh doanh đã tạo ra; chưa tích hợp cổng thanh toán hoặc barie.
+
+**56. Người dùng sửa cùng một nhãn hoặc nhận phản hồi cũ thì sao?**
+Nói ngắn: Duyệt OCR dùng revision để phát hiện sửa trên phiên bản cũ; giao diện tránh ghi đè trạng thái từ phản hồi
+không còn phù hợp với phiên đăng nhập hoặc ảnh đang chọn.
+Nếu hỏi sâu: Nhãn người duyệt tách khỏi dự đoán model, có lịch sử thay đổi; cập nhật revision cũ trả 409 để tải lại.
+Ảnh được kiểm checksum trước khi hiển thị/duyệt, ảnh hỏng không cho xác nhận nhãn. Với dashboard, dữ liệu động dùng
+textContent, ảnh review tải qua API có xác thực và giải phóng blob URL khi chuyển ảnh/thoát. Đây là xử lý cụ thể
+đã có code/test, chưa phải hệ thống phân quyền nhiều người hoặc một nghiên cứu UX với người dùng thật.
+
+**57. Backup và khôi phục đã kiểm tra đến đâu?**
+Nói ngắn: Backup giữ database cùng các ảnh duyệt mà bản snapshot tham chiếu; kiểm tra checksum và khôi phục vào thư
+mục mới để tránh ghi đè dữ liệu đang dùng.
+Nếu hỏi sâu: Dùng SQLite Backup API cho database đang mở, đưa snapshot và ảnh liên quan vào archive có manifest.
+Kiểm tra integrity, foreign key, đường dẫn và hash; không nhận archive thiếu ảnh, sửa payload hoặc có đường dẫn vượt
+ra thư mục đích. Có test snapshot khi nguồn dùng WAL. Bài round-trip thật đã đối chiếu 77 mẫu và 154 ảnh, giữ nhãn
+và số tiền ghi nhận; xem `runs/workspace_backup/roundtrip-002.json`. Chưa đo RTO/RPO production; không tự đặt số giây
+khôi phục hoặc khẳng định đã kiểm tra mất điện. Model, video và cấu hình riêng cần phương án sao lưu riêng.
+
+**58. Nếu được hỏi trình bày dự án như một sản phẩm hoàn chỉnh?**
+Nói ngắn: Tôi trình bày luồng sử dụng chạy được, cách xử lý lỗi, số liệu đã đo và giới hạn triển khai; không gọi một
+bộ số liệu giả định là kết quả phát triển sản phẩm.
+Nếu hỏi sâu: Demo cấu hình nguồn -> nhận diện/tracking -> trạng thái ô -> phiên -> xác nhận xe ra -> chốt phí -> ghi
+nhận thanh toán -> báo cáo. Cho xem cả mất nguồn và khôi phục dữ liệu. Bằng chứng hiện có gồm 176 test mã nguồn đạt,
+kiểm tra DOM, video/model thật và tài liệu tái lập. Cài Docker trên môi trường khác, chạy dài ở bãi và phản hồi người
+dùng là các bước nghiệm thu tiếp theo, chưa có bằng chứng hoàn thành. Nếu hỏi câu chuyện fine-tune, dùng phần P để
+giải thích phương pháp có điều kiện; dùng phần F/M và báo cáo nguồn để trả lời kết quả thực tế.

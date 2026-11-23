@@ -43,6 +43,8 @@ class SystemMonitor:
             stale = camera["state"] == "running" and (age is None or age > max(15, settings.camera_interval * 5))
             if stale or camera["state"] in {"error", "reconnecting"}:
                 warnings.append(f"Camera {camera['camera_id']}: {'stale frames' if stale else camera['state']}")
+            if camera.get("archive_errors"):
+                warnings.append(f"Camera {camera['camera_id']}: tracking history has write gaps")
             statuses.append(
                 {key: camera[key] for key in ("camera_id", "name", "state", "processed_frames", "last_error")}
                 | {"frame_age_seconds": round(age, 2) if age is not None else None, "stale": stale}

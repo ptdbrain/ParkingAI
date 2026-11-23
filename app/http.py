@@ -19,7 +19,7 @@ class RequestGuard:
             await self.app(scope, receive, send)
             return
         headers = Headers(scope=scope)
-        protected = scope["path"].startswith(("/parking", "/cameras", "/recognize", "/ready", "/runtime"))
+        protected = scope["path"].startswith(("/parking", "/tracking", "/cameras", "/recognize", "/ready", "/runtime"))
         if (
             protected
             and self.api_key

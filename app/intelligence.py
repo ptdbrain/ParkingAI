@@ -369,6 +369,10 @@ class VehicleIntelligence:
     def _public(row) -> dict:
         result = dict(row)
         result.pop("embedding", None)
+        reference = (result.get("spot_id") or "").split(":")
+        if len(reference) == 3 and reference[0] == "track":
+            result["tracking_session_id"] = reference[1]
+            result["track_id"] = int(reference[2])
         for key in ("matches", "attributes", "usage", "errors"):
             result[key] = json.loads(result[key]) if result[key] else None
         return result

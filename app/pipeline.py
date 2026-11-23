@@ -6,7 +6,7 @@ from typing import Protocol
 
 import numpy as np
 
-from app.domain import ANPRResult, OCRResult, PlateDetection, PlateRecognition, VehicleDetection
+from app.domain import ANPRResult, OCRResult, PersonDetection, PlateDetection, PlateRecognition, VehicleDetection
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +83,7 @@ class ANPRPipeline:
             )
 
         vehicles = None
+        people = None
         if self.vehicle_detector is not None:
             try:
                 vehicles = []
@@ -91,9 +92,18 @@ class ANPRPipeline:
                     if bbox is None or not 0 <= vehicle.confidence <= 1:
                         raise ValueError("Invalid vehicle detection")
                     vehicles.append(VehicleDetection(bbox, vehicle.confidence, vehicle.kind))
+                raw_people = getattr(self.vehicle_detector, "people", None)
+                if raw_people is not None:
+                    people = []
+                    for person in raw_people:
+                        bbox = _clamp_bbox(person.bbox, image_width, image_height)
+                        if bbox is None or not 0 <= person.confidence <= 1:
+                            raise ValueError("Invalid person detection")
+                        people.append(PersonDetection(bbox, person.confidence))
                 self._vehicle_error_reported = False
             except Exception:
                 vehicles = None
+                people = None
                 if not self._vehicle_error_reported:
                     logger.exception("Vehicle presence unavailable; empty spots cannot be confirmed")
                     self._vehicle_error_reported = True
@@ -103,6 +113,7 @@ class ANPRPipeline:
             processing_ms=round((perf_counter() - started_at) * 1000, 3),
             plates=plates,
             vehicles=vehicles,
+            people=people,
         )
 
 

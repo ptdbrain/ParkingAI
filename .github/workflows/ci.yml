@@ -17,5 +17,7 @@ jobs:
       - run: node --check frontend/app.js
       - run: node --check frontend/ocr-review.js
       - run: node --check frontend/runtime-ui.js
+      - run: node --check frontend/tracking-ui.js
+      - run: node --check frontend/safety-ui.js
       - run: npm ci --prefix frontend
       - run: python scripts/test_dashboard_dom.py

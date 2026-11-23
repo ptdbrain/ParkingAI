@@ -46,9 +46,11 @@ def _media_references(database: Path) -> tuple[dict[str, str], int]:
     with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
         connection.execute("PRAGMA trusted_schema=OFF")
         exists = connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ocr_samples'").fetchone()
-        if not exists:
-            return references, 0
-        rows = connection.execute("SELECT original_path,original_sha256,crop_path,crop_sha256 FROM ocr_samples")
+        rows = (
+            connection.execute("SELECT original_path,original_sha256,crop_path,crop_sha256 FROM ocr_samples")
+            if exists
+            else []
+        )
         count = 0
         for original, original_sha, crop, crop_sha in rows:
             count += 1
@@ -58,6 +60,27 @@ def _media_references(database: Path) -> tuple[dict[str, str], int]:
                 if name in references and references[name] != digest:
                     raise ValueError("Conflicting checksums for an OCR image")
                 references[name] = digest
+        has_tracking = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='tracking_images'"
+        ).fetchone()
+        if has_tracking:
+            for name, digest in connection.execute("SELECT path,sha256 FROM tracking_images"):
+                if not _safe_name(name) or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+                    raise ValueError("Invalid tracking image reference")
+                if name in references and references[name] != digest:
+                    raise ValueError("Conflicting image checksums")
+                references[name] = digest
+        for table in ("safety_images", "layout_images"):
+            exists = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
+            ).fetchone()
+            if exists:
+                for name, digest in connection.execute(f"SELECT path,sha256 FROM {table}"):
+                    if not _safe_name(name) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+                        raise ValueError("Invalid safety/layout media reference")
+                    if name in references and references[name] != digest:
+                        raise ValueError("Conflicting media checksums")
+                    references[name] = digest
     return references, count
 
 

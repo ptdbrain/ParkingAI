@@ -9,7 +9,7 @@ RUN pip install --no-cache-dir torch torchvision --index-url https://download.py
 COPY app ./app
 COPY training ./training
 COPY scripts ./scripts
-COPY frontend/index.html frontend/app.js frontend/styles.css frontend/ocr-review.js frontend/runtime-ui.js ./frontend/
+COPY frontend/index.html frontend/app.js frontend/styles.css frontend/ocr-review.js frontend/runtime-ui.js frontend/tracking-ui.js frontend/safety-ui.js ./frontend/
 RUN useradd --create-home --uid 10001 parking && mkdir -p /data /models /videos /review-media /datasets \
     && chown parking:parking /data /review-media
 USER parking

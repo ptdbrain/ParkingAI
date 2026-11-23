@@ -27,6 +27,10 @@ class Settings:
     camera_confirmations: int = 3
     camera_empty_confirmations: int = 5
     camera_max_count: int = 8
+    tracking_reid_enabled: bool = True
+    tracking_max_age: float = 3.0
+    tracking_trail_points: int = 64
+    tracking_min_hits: int = 2
     vehicle_weights: Path | None = Path("models/public/yolo11n.pt")
     vehicle_confidence: float = 0.35
     enrichment_enabled: bool = True
@@ -52,6 +56,11 @@ class Settings:
             raise ValueError("crop_padding_ratio must be between 0 and 1")
         if not math.isfinite(self.camera_interval) or self.camera_interval <= 0:
             raise ValueError("camera_interval must be positive")
+        if not math.isfinite(self.tracking_max_age) or not 0 < self.tracking_max_age <= 60:
+            raise ValueError("tracking_max_age must be between 0 and 60 seconds")
+        for name in ("tracking_trail_points", "tracking_min_hits"):
+            if not isinstance(getattr(self, name), int) or not 1 <= getattr(self, name) <= 512:
+                raise ValueError(f"{name} must be an integer between 1 and 512")
         if not math.isfinite(self.vlm_timeout) or not 0 < self.vlm_timeout <= 120:
             raise ValueError("vlm_timeout must be between 0 and 120 seconds")
         if not 128 <= self.vlm_max_image_size <= 768:
@@ -94,8 +103,13 @@ class Settings:
             camera_confirmations=int(os.getenv("CAMERA_CONFIRMATIONS", "3")),
             camera_empty_confirmations=int(os.getenv("CAMERA_EMPTY_CONFIRMATIONS", "5")),
             camera_max_count=int(os.getenv("CAMERA_MAX_COUNT", "8")),
+            tracking_reid_enabled=os.getenv("TRACKING_REID_ENABLED", "true").lower() in {"1", "true", "yes"},
+            tracking_max_age=float(os.getenv("TRACKING_MAX_AGE", "3")),
+            tracking_trail_points=int(os.getenv("TRACKING_TRAIL_POINTS", "64")),
+            tracking_min_hits=int(os.getenv("TRACKING_MIN_HITS", "2")),
             vehicle_weights=Path(os.environ.get("VEHICLE_DETECTOR_WEIGHTS", "models/public/yolo11n.pt"))
-            if os.getenv("VEHICLE_DETECTOR_WEIGHTS", "models/public/yolo11n.pt") else None,
+            if os.getenv("VEHICLE_DETECTOR_WEIGHTS", "models/public/yolo11n.pt")
+            else None,
             vehicle_confidence=float(os.getenv("VEHICLE_DETECTION_CONFIDENCE", "0.35")),
             enrichment_enabled=os.getenv("VEHICLE_ENRICHMENT_ENABLED", "true").lower() in {"1", "true", "yes"},
             reid_weights=Path(os.getenv("REID_WEIGHTS", "models/reid/vehicle-reid-0001.onnx")),

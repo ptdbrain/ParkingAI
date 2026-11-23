@@ -136,6 +136,7 @@ function drawCalibration(selection=null) {
   ctx.clearRect(0,0,c.width,c.height);ctx.fillStyle='#e9eef7';ctx.fillRect(0,0,c.width,c.height);
   if(calibrationImage)ctx.drawImage(calibrationImage,0,0,c.width,c.height);
   for(const r of [...cameraRegions,...(selection?[selection]:[])]) {
+    if(r.polygon){ctx.beginPath();r.polygon.forEach(([x,y],i)=>i?ctx.lineTo(x*c.width,y*c.height):ctx.moveTo(x*c.width,y*c.height));ctx.closePath();ctx.strokeStyle='#20b981';ctx.stroke();continue;}
     const [x1,y1,x2,y2]=r.bbox;ctx.strokeStyle='#20b981';ctx.lineWidth=3;
     ctx.strokeRect(x1*c.width,y1*c.height,(x2-x1)*c.width,(y2-y1)*c.height);
     ctx.fillStyle='#20b981';ctx.font='16px sans-serif';ctx.fillText(r.spot_id,x1*c.width+4,y1*c.height+18);
@@ -158,7 +159,7 @@ async function snapshotUrl(id) {
 function editCamera(c) {
   const f=$('#camera-form');f.elements.camera_id.value=c.camera_id;f.elements.camera_id.readOnly=true;f.elements.name.value=c.name;
   f.elements.source_type.value=c.source_type;f.elements.source.value='';f.elements.autostart.checked=c.autostart;
-  cameraRegions=c.regions.map(r=>({spot_id:r.spot_id,bbox:[...r.bbox]}));calibrationImage=null;renderRegions();
+  cameraRegions=c.regions.map(r=>({spot_id:r.spot_id,...(r.polygon?{polygon:r.polygon.map(p=>[...p])}:{bbox:[...r.bbox]})}));calibrationImage=null;renderRegions();
 }
 async function loadCameras() {
   const cameras=await api('/cameras');
@@ -170,6 +171,12 @@ async function loadCameras() {
     const title=document.createElement('h3');title.textContent=c.name+' · '+(cameraStates[c.state]||c.state);
     const status=document.createElement('p');status.textContent=`${c.processed_frames} khung đã xử lý · ${dt(c.last_frame_at)}`;
     card.append(title,status);
+    const tracking=document.createElement('p');
+    tracking.textContent=c.tracking?.session_id
+      ? `Tracking: ${c.tracking.visible_count} xe đang thấy · ${c.tracking.active_count-c.tracking.visible_count} tạm mất dấu · ${c.tracking.total_created} ID đã tạo${c.state==='running'&&!c.tracking.detector_available?' · Detector xe chưa sẵn sàng':''}`
+      : 'ID và quỹ đạo sẽ hiển thị trên ảnh khi detector xe hoạt động.';
+    card.append(tracking);
+    if(c.archive_errors){const warning=document.createElement("p");warning.className="error";warning.textContent="Lịch sử tracking có lỗi ghi hoặc thiếu dữ liệu. Kiểm tra Sức khỏe hệ thống.";card.append(warning);}
     if(c.last_error){const error=document.createElement('p');error.className='error';error.textContent=c.last_error;card.append(error);}
     const url=await snapshotUrl(c.camera_id);
     if(previewUrls.has(c.camera_id))URL.revokeObjectURL(previewUrls.get(c.camera_id));
@@ -179,7 +186,7 @@ async function loadCameras() {
     root.append(card);
   }
   for(const [id,url] of previewUrls)if(!retained.has(id)){URL.revokeObjectURL(url);previewUrls.delete(id);}
-  if(!cameras.length)root.textContent='Chưa có camera. Tạo vị trí trên bản đồ, sau đó cấu hình camera và vẽ vùng trên ảnh tham chiếu.';
+  if(!cameras.length)root.textContent='Chưa có camera. Thêm nguồn video/camera để tracking; vẽ vùng nếu cần quản lý chỗ đỗ.';
 }
 async function loadHistory() {
   const plate=$('#history-form').elements.plate.value;
@@ -217,3 +224,23 @@ load().catch(e=>{if(startupKey===sessionStorage.getItem('parking-api-key'))notic
 
 let refreshingCameras=false;
 setInterval(async()=>{if($('#cameras-view').hidden||loading||refreshingCameras)return;refreshingCameras=true;try{await loadCameras();}catch(error){notice(error.message,true);}finally{refreshingCameras=false;}},2000);
+
+// Convex polygon input shares the existing calibration and serialization workflow.
+let polygonDraft=[];
+const rectangleDown=$('#calibration').onpointerdown;
+$('#calibration').onpointerdown=e=>{
+  if($('#region-shape').value!=='polygon')return rectangleDown(e);
+  if(!calibrationImage)return notice('Chọn ảnh tham chiếu trước.',true);
+  if(polygonDraft.length>=8)return notice('Tối đa 8 đỉnh.',true);
+  polygonDraft.push(calibrationPoint(e));drawCalibration({spot_id:'draft',polygon:polygonDraft});
+};
+$('#polygon-undo').onclick=()=>{polygonDraft.pop();drawCalibration(polygonDraft.length?{spot_id:'draft',polygon:polygonDraft}:null);};
+$('#polygon-finish').onclick=()=>{
+  const spot_id=$('#camera-region-spot').value,p=polygonDraft;
+  if(!spot_id||p.length<3)return notice('Chọn vị trí và ít nhất 3 đỉnh.',true);
+  const cross=p.map((a,i)=>{const b=p[(i+1)%p.length],c=p[(i+2)%p.length];return (b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0]);});
+  if(!cross.every(v=>v>0)&&!cross.every(v=>v<0))return notice('Vùng phải lồi, không tự cắt và có diện tích.',true);
+  cameraRegions=cameraRegions.filter(r=>r.spot_id!==spot_id);cameraRegions.push({spot_id,polygon:p.map(v=>[...v])});polygonDraft=[];renderRegions();
+};
+$('#new-camera').addEventListener('click',()=>{polygonDraft=[];});
+$('#region-shape').onchange=()=>{polygonDraft=[];drawCalibration();};

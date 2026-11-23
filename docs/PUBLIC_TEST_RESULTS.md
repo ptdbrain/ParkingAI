@@ -139,7 +139,10 @@ detector biển còn cần được đánh giá trên dữ liệu triển khai.
 - `runs/public_test/vietnam-coco-640/results.json`: kết quả từng ảnh Việt Nam.
 - `runs/public_test/run-003-pt1280/results.json`: đối chiếu detector PT 1280.
 
-Bộ kiểm thử mã nguồn: 153 test pytest đạt; Ruff đạt. Đã bổ sung backup/restore
+Bổ sung tracking ID/quỹ đạo theo nguồn và CLI xuất video/JSONL; kết quả chạy
+model thật và giới hạn được ghi riêng trong [TRACKING.md](TRACKING.md).
+
+Bộ kiểm thử mã nguồn sau tích hợp tracking: 189 test pytest đạt; Ruff đạt. Đã bổ sung backup/restore
 database và ảnh duyệt, kiểm tra round-trip thật ở
 `runs/workspace_backup/roundtrip-002.json`; hướng dẫn ở [BACKUP_RESTORE.md](BACKUP_RESTORE.md).
 Các test mô phỏng và test model thật được báo cáo riêng như trên.

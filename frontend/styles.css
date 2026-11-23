@@ -40,3 +40,7 @@ button:disabled { opacity:.5; cursor:wait; }
 .review-images figcaption { font-size:.85rem;margin-bottom:8px;color:#5e6b82; }
 textarea { width:100%;box-sizing:border-box;font:inherit;border:1px solid #dce5ef;border-radius:6px;padding:8px; }
 @media(max-width:700px) { .review-layout,.review-images { grid-template-columns:1fr; } .review-samples { max-height:180px; } }
+
+#tracking-runs,#tracking-tracks{display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0}#tracking-runs button,#tracking-tracks button{max-width:100%;white-space:normal;overflow-wrap:anywhere}#tracking-insights{white-space:pre-wrap;overflow-wrap:anywhere}#tracking-overlay{background:transparent}
+
+#safety-events,#safety-zones,#layout-candidates{display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0}#safety-events button{max-width:100%;white-space:normal;overflow-wrap:anywhere}#safety-detail{overflow-wrap:anywhere}#safety-action{display:flex;flex-wrap:wrap;gap:.5rem}#safety-action[hidden]{display:none}#sz-canvas,#layout-canvas{max-width:960px;border:1px solid #aab}#sz-rules label{display:block}#sz-rules input[type=number]{max-width:100px}

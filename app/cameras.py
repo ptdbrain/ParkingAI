@@ -15,19 +15,14 @@ from urllib.parse import urlsplit, urlunsplit
 
 from app.config import Settings
 from app.domain import ANPRResult
-from app.geometry import vehicle_overlaps_region
 from app.parking import ParkingStore
+from app.regions import CameraRegion, plate_region
 from app.text import normalize_plate_text
+from app.track_archive import TrackArchive
+from app.track_enrichment import TrackEnrichment
+from app.tracking import VehicleTracker, draw_tracks
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True)
-class CameraRegion:
-    """One spot's rectangle in normalized image coordinates."""
-
-    spot_id: str
-    bbox: tuple[float, float, float, float]
 
 
 @dataclass(frozen=True)
@@ -56,7 +51,7 @@ class CameraConfig:
             "source_type": self.source_type,
             "source": source,
             "autostart": self.autostart,
-            "regions": [{"spot_id": r.spot_id, "bbox": list(r.bbox)} for r in self.regions],
+            "regions": [r.public() for r in self.regions],
         }
 
 
@@ -96,7 +91,14 @@ class CameraRegistry:
             row["name"],
             row["source_type"],
             row["source"],
-            tuple(CameraRegion(r["spot_id"], tuple(r["bbox"])) for r in json.loads(row["regions"])),
+            tuple(
+                CameraRegion(
+                    r["spot_id"],
+                    tuple(r["bbox"]) if "bbox" in r else None,
+                    tuple(tuple(p) for p in r["polygon"]) if "polygon" in r else None,
+                )
+                for r in json.loads(row["regions"])
+            ),
             bool(row["autostart"]),
         )
 
@@ -124,20 +126,15 @@ class CameraRegistry:
             self.file_path(config.source)
         else:
             raise ValueError("source_type must be webcam, stream, or file")
-        if not config.regions or len(config.regions) > 100:
-            raise ValueError("Configure between 1 and 100 camera regions")
+        if len(config.regions) > 100:
+            raise ValueError("Configure at most 100 camera regions")
         if len({r.spot_id for r in config.regions}) != len(config.regions):
             raise ValueError("A spot can only have one region in a camera")
         for i, region in enumerate(config.regions):
             self.store.get_spot(region.spot_id)
-            if len(region.bbox) != 4 or not all(math.isfinite(v) and 0 <= v <= 1 for v in region.bbox):
-                raise ValueError("Camera region coordinates must be finite numbers between 0 and 1")
-            x1, y1, x2, y2 = region.bbox
-            if x1 >= x2 or y1 >= y2:
-                raise ValueError("Camera region must have positive width and height")
+            region.validate()
             for other in config.regions[:i]:
-                a, b, c, d = other.bbox
-                if x1 < c and x2 > a and y1 < d and y2 > b:
+                if region.overlaps(other):
                     raise ValueError("Camera regions cannot overlap")
 
     def file_path(self, source: str) -> Path:
@@ -199,6 +196,7 @@ class CameraRuntime:
     last_frame_at: str | None = None
     last_error: str | None = None
     jpeg: bytes | None = None
+    tracking: dict | None = None
 
 
 class CameraService:
@@ -209,6 +207,8 @@ class CameraService:
     ) -> None:
         self.store, self.provider, self.settings = store, provider, settings
         self.intelligence = intelligence
+        self.safety = None
+        self.archive = TrackArchive(store, settings.ocr_review_root)
         self.registry = CameraRegistry(store, settings)
         self.capture_factory = capture_factory or self._open_capture
         self._runtimes: dict[str, CameraRuntime] = {}
@@ -245,6 +245,12 @@ class CameraService:
         if runtime:
             with runtime.lock:
                 details = {key: getattr(runtime, key) for key in details}
+                details["archive_errors"] = self.archive.errors
+                details["tracking"] = {
+                    key: value
+                    for key, value in (runtime.tracking or {}).items()
+                    if key not in {"tracks", "recent_tracks"}
+                }
         return {**config.public(), **details}
 
     def save(self, config: CameraConfig) -> dict[str, Any]:
@@ -313,7 +319,27 @@ class CameraService:
                 return runtime.jpeg
         return None
 
+    def tracks(self, camera_id: str) -> dict:
+        """Read bounded trajectories from this source's most recent run."""
+        self.registry.get(camera_id)
+        with self._lock:
+            runtime = self._runtimes.get(camera_id)
+        if runtime:
+            with runtime.lock:
+                if runtime.tracking is not None:
+                    # Published snapshots are replaced atomically and never mutated by the worker.
+                    return {"camera_id": camera_id, "camera_state": runtime.state, **runtime.tracking}
+        return {
+            "camera_id": camera_id,
+            "camera_state": "stopped",
+            "session_id": None,
+            "tracks": [],
+            "recent_tracks": [],
+            "detector_available": False,
+        }
+
     def startup(self) -> None:
+        self.archive.startup()
         for config in self.registry.list():
             self.store.mark_unknown({r.spot_id for r in config.regions}, source_id=config.camera_id)
             if config.autostart:
@@ -329,11 +355,28 @@ class CameraService:
     def shutdown(self) -> None:
         for config in self.registry.list():
             self.stop(config.camera_id)
+        self.archive.shutdown()
 
     def _run(self, config: CameraConfig, runtime: CameraRuntime) -> None:
         capture = None
         streaks: dict[str, tuple[str | None, int]] = {}
+        tracker = VehicleTracker(
+            max_age=self.settings.tracking_max_age,
+            trail_points=self.settings.tracking_trail_points,
+            min_hits=self.settings.tracking_min_hits,
+        )
+        enricher = TrackEnrichment(
+            self.intelligence.reidentifier if self.intelligence and self.settings.tracking_reid_enabled else None
+        )
+        analyzed = {}
+        started = time.monotonic()
+        final_reason = "stopped"
         try:
+            self.archive.start_run(
+                config,
+                tracker.session_id,
+                self.registry.file_path(config.source) if config.source_type == "file" else None,
+            )
             import cv2
 
             while not runtime.stop.is_set():
@@ -344,36 +387,90 @@ class CameraService:
                     fps = capture.get(cv2.CAP_PROP_FPS)
                     frame_delay = 1 / fps if math.isfinite(fps) and fps > 0 else 1 / 25
                     last_processed = float("-inf")
+                    decoded_frames = 0
                     while not runtime.stop.is_set():
                         before = time.monotonic()
                         ok, frame = capture.read()
                         if not ok:
                             break
-                        if before - last_processed >= self.settings.camera_interval:
+                        source_time = decoded_frames * frame_delay if config.source_type == "file" else before - started
+                        decoded_frames += 1
+                        sample_clock = source_time if config.source_type == "file" else before
+                        if sample_clock - last_processed + 1e-9 >= self.settings.camera_interval:
                             if frame.shape[0] * frame.shape[1] > self.settings.max_image_pixels:
                                 raise ValueError("Camera frame exceeds ANPR_MAX_IMAGE_PIXELS")
                             result = self.provider.recognize(frame)
                             if runtime.stop.is_set():
                                 break
-                            confirmed = self._observe(config, result, streaks)
-                            if self.intelligence:
-                                for region, plate in confirmed:
-                                    self._enrich(config, region, frame, plate)
-                            jpeg = self._preview(config, frame, result)
+                            tracking_started = time.perf_counter()
+                            embeddings = enricher.embeddings(tracker, result.vehicles, frame, source_time)
+                            tracking = tracker.update(
+                                result.vehicles,
+                                timestamp=source_time,
+                                width=result.image_width,
+                                height=result.image_height,
+                                embeddings=embeddings,
+                            )
+                            tracking["tracking_ms"] = round((time.perf_counter() - tracking_started) * 1000, 3)
+                            self._observe(config, result, streaks)
+                            tracking.update(source_fps=1 / frame_delay, frame_index=decoded_frames - 1)
+                            images = enricher.update(tracking, frame, result.plates, self.store.readable_plate)
+                            for track in tracking["tracks"]:
+                                tracker._tracks[track["track_id"]].plate = track.get("plate")
+                            self.archive.submit(tracking, images)
+                            if self.safety:
+                                self.safety.submit(config, tracking, frame, result)
+                                self.safety.worker.submit(config, tracking, frame)
+                            analyzed = {k: v for k, v in analyzed.items() if k in tracker._tracks}
+                            if self.intelligence and self.settings.enrichment_enabled:
+                                for track in tracking["tracks"]:
+                                    key = track["track_id"]
+                                    reference = f"track:{tracker.session_id}:{key}"
+                                    retry = False
+                                    if key in analyzed and time.monotonic() - analyzed[key] >= 30:
+                                        with self.store._connect() as connection:
+                                            row = connection.execute(
+                                                "SELECT status FROM vehicle_insights WHERE spot_id=? "
+                                                "ORDER BY id DESC LIMIT 1",
+                                                (reference,),
+                                            ).fetchone()
+                                        retry = bool(row and row[0] != "complete")
+                                    if track["confirmed"] and (key not in analyzed or retry) and key in enricher.best:
+                                        accepted = self.intelligence.submit(
+                                            enricher.best[key][2],
+                                            camera_id=config.camera_id,
+                                            spot_id=f"track:{tracker.session_id}:{key}",
+                                            plate=track.get("plate"),
+                                        )
+                                        if accepted:
+                                            analyzed[key] = time.monotonic()
+                            tracking["reid_errors"] = enricher.errors
+                            tracking["archive_errors"] = self.archive.errors
+                            jpeg = self._preview(config, frame, result, tracking)
                             with runtime.lock:
                                 runtime.state, runtime.last_error = "running", None
                                 runtime.processed_frames += 1
                                 runtime.last_frame_at = datetime.now(UTC).isoformat()
                                 runtime.jpeg = jpeg
-                            last_processed = before
+                                runtime.tracking = tracking
+                            last_processed = sample_clock
                         if config.source_type == "file":
                             runtime.stop.wait(max(0, frame_delay - (time.monotonic() - before)))
                 capture.release()
                 capture = None
                 self.store.mark_unknown({r.spot_id for r in config.regions}, source_id=config.camera_id)
                 streaks.clear()
+                final_reason = (
+                    "stopped"
+                    if runtime.stop.is_set()
+                    else ("end_of_video" if config.source_type == "file" else "source_disconnected")
+                )
+                if self.safety:
+                    self.safety.disconnect(config.camera_id)
+                tracker.finish(final_reason)
                 with runtime.lock:
                     runtime.jpeg = None
+                    runtime.tracking = tracker.snapshot()
                     if config.source_type == "file":
                         runtime.state = "ended" if runtime.processed_frames else "error"
                         runtime.last_error = None if runtime.processed_frames else "Unable to read video file"
@@ -381,10 +478,17 @@ class CameraService:
                     runtime.state, runtime.last_error = "reconnecting", "Video source disconnected or unavailable"
                 runtime.stop.wait(2)
         except Exception as exc:
+            final_reason = "processing_error"
             logger.exception("Camera worker failed: %s", config.camera_id)
             with runtime.lock:
                 runtime.state, runtime.last_error = "error", f"Camera processing failed ({type(exc).__name__})"
         finally:
+            if self.safety:
+                self.safety.disconnect(config.camera_id)
+            tracker.finish("stopped" if runtime.stop.is_set() else final_reason)
+            self.archive.submit(tracker.snapshot(), end="stopped" if runtime.stop.is_set() else final_reason)
+            with runtime.lock:
+                runtime.tracking = tracker.snapshot()
             if capture is not None:
                 capture.release()
             self.store.mark_unknown({r.spot_id for r in config.regions}, source_id=config.camera_id)
@@ -398,18 +502,18 @@ class CameraService:
         confirmed, ready_spots, mapped = [], set(), []
         mapped_vehicles = [] if result.vehicles is not None else None
         for region in config.regions:
-            x1, y1, x2, y2 = region.bbox
             candidates = [
                 p
                 for p in result.plates
-                if x1 <= (p.bbox[0] + p.bbox[2]) / (2 * result.image_width) < x2
-                and y1 <= (p.bbox[1] + p.bbox[3]) / (2 * result.image_height) < y2
+                if plate_region(config.regions, p, result.image_width, result.image_height) == region.spot_id
             ]
             usable = [p for p in candidates if self.store.readable_plate(p)]
             match = max(usable, key=lambda p: (p.ocr_confidence, p.detection_confidence), default=None)
             vehicles = self._region_vehicles(result, region)
-            signature = normalize_plate_text(match.text) if match else (
-                "vehicle" if vehicles else "?" if candidates or result.vehicles is None else None
+            signature = (
+                normalize_plate_text(match.text)
+                if match
+                else ("vehicle" if vehicles else "?" if candidates or result.vehicles is None else None)
             )
             previous, count = streaks.get(region.spot_id, (None, 0))
             count = count + 1 if previous == signature else 1
@@ -434,20 +538,22 @@ class CameraService:
         if ready_spots:
             self.store.observe(
                 ANPRResult(2000, 1200, result.processing_ms, mapped, mapped_vehicles),
-                spot_ids=ready_spots, source_id=config.camera_id,
+                spot_ids=ready_spots,
+                source_id=config.camera_id,
             )
         return confirmed
 
     @staticmethod
     def _region_vehicles(result: ANPRResult, region: CameraRegion) -> list:
-        x1, y1, x2, y2 = region.bbox
-        pixels = [x1 * result.image_width, y1 * result.image_height,
-                  x2 * result.image_width, y2 * result.image_height]
-        return [v for v in result.vehicles or [] if vehicle_overlaps_region(v.bbox, pixels)]
+        return [
+            v for v in result.vehicles or [] if region.vehicle_overlap(v.bbox, result.image_width, result.image_height)
+        ]
 
     def _enrich(self, config: CameraConfig, region: CameraRegion, frame, plate: str | None) -> None:
         height, width = frame.shape[:2]
-        x1, y1, x2, y2 = region.bbox
+        points = region.points()
+        x1, y1 = points.min(axis=0)
+        x2, y2 = points.max(axis=0)
         crop = frame[
             int(y1 * height) : max(int(y1 * height) + 1, int(y2 * height)),
             int(x1 * width) : max(int(x1 * width) + 1, int(x2 * width)),
@@ -471,7 +577,6 @@ class CameraService:
             mapped = []
             vehicles = [] if result.vehicles is not None else None
             for region in config.regions:
-                x1, y1, x2, y2 = region.bbox
                 spot = self.store.get_spot(region.spot_id)
                 if vehicles is not None:
                     vehicles.extend(
@@ -479,9 +584,7 @@ class CameraService:
                         for v in self._region_vehicles(result, region)
                     )
                 for plate in result.plates:
-                    cx = (plate.bbox[0] + plate.bbox[2]) / (2 * result.image_width)
-                    cy = (plate.bbox[1] + plate.bbox[3]) / (2 * result.image_height)
-                    if x1 <= cx < x2 and y1 <= cy < y2:
+                    if plate_region(config.regions, plate, result.image_width, result.image_height) == region.spot_id:
                         mapped.append(replace(plate, bbox=[spot[k] for k in ("x1", "y1", "x2", "y2")]))
             return self.store.observe(
                 ANPRResult(2000, 1200, result.processing_ms, mapped, vehicles),
@@ -491,7 +594,7 @@ class CameraService:
             )
 
     @staticmethod
-    def _preview(config: CameraConfig, frame, result: ANPRResult) -> bytes:
+    def _preview(config: CameraConfig, frame, result: ANPRResult, tracking: dict | None = None) -> bytes:
         import cv2
 
         preview = frame.copy()
@@ -499,10 +602,12 @@ class CameraService:
         for vehicle in result.vehicles or []:
             a, b, c, d = vehicle.bbox
             cv2.rectangle(preview, (a, b), (c, d), (255, 160, 40), 1)
+        if tracking is not None:
+            draw_tracks(preview, tracking)
         for region in config.regions:
-            x1, y1, x2, y2 = region.bbox
-            a, b, c, d = int(x1 * width), int(y1 * height), int(x2 * width), int(y2 * height)
-            cv2.rectangle(preview, (a, b), (c, d), (80, 200, 80), 2)
+            points = region.points(width, height).astype("int32")
+            a, b = points[0]
+            cv2.polylines(preview, [points], True, (80, 200, 80), 2)
             cv2.putText(preview, region.spot_id, (a, max(15, b + 18)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (80, 200, 80), 2)
         for plate in result.plates:
             a, b, c, d = plate.bbox

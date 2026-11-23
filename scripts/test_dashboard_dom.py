@@ -65,6 +65,38 @@ def main() -> None:
         fixture_store.seed_demo_data()
         fixture_store.simulate_observation("A-01", observed_at=datetime.now(UTC) - timedelta(hours=1))
         fixture_store.observe(ANPRResult(2000, 1200, 0, [], []), spot_ids={"A-01"}, source_id="ui-fixture")
+        import numpy as np
+
+        from app.cameras import CameraConfig
+        from app.domain import PersonDetection
+        from app.safety import SafetyService
+
+        safety = SafetyService(fixture_store, Path(environment["OCR_REVIEW_ROOT"]))
+        safety.save_zone(
+            {
+                "zone_id": "synthetic-zone",
+                "camera_id": "synthetic-camera",
+                "name": "Synthetic zone",
+                "polygon": [[0, 0], [1, 0], [1, 1], [0, 1]],
+                "rules": ["person_lane"],
+                "enabled": True,
+                "durations": {},
+                "direction": None,
+            }
+        )
+        for second in range(3):
+            safety.evaluate(
+                CameraConfig("synthetic-camera", "Synthetic", "webcam", "0", ()),
+                {
+                    "session_id": "synthetic-run",
+                    "timestamp_seconds": second,
+                    "tracks": [],
+                    "image_width": 200,
+                    "image_height": 100,
+                },
+                np.zeros((100, 200, 3), np.uint8),
+                ANPRResult(200, 100, 1, [], [], [PersonDetection([20, 20, 60, 80], 0.9)]),
+            )
         server = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port)],
             cwd=ROOT,

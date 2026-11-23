@@ -42,3 +42,20 @@ def test_occupancy_and_enrichment_settings_from_env(monkeypatch):
 def test_invalid_occupancy_configuration_is_rejected(arguments):
     with pytest.raises(ValueError):
         Settings(**arguments)
+
+
+def test_tracking_settings_from_environment(monkeypatch):
+    monkeypatch.setenv("TRACKING_MAX_AGE", "4.5")
+    monkeypatch.setenv("TRACKING_TRAIL_POINTS", "90")
+    monkeypatch.setenv("TRACKING_MIN_HITS", "3")
+    settings = Settings.from_env()
+    assert (settings.tracking_max_age, settings.tracking_trail_points, settings.tracking_min_hits) == (4.5, 90, 3)
+
+
+@pytest.mark.parametrize("arguments", [
+    {"tracking_max_age": 0}, {"tracking_max_age": float("nan")}, {"tracking_max_age": 61},
+    {"tracking_trail_points": 0}, {"tracking_trail_points": 513}, {"tracking_min_hits": 0},
+])
+def test_invalid_tracking_settings_rejected(arguments):
+    with pytest.raises(ValueError):
+        Settings(**arguments)

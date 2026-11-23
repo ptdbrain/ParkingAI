@@ -5,7 +5,7 @@ from typing import Any
 
 import numpy as np
 
-from app.domain import PlateDetection, VehicleDetection
+from app.domain import PersonDetection, PlateDetection, VehicleDetection
 
 
 class UltralyticsPlateDetector:
@@ -55,8 +55,7 @@ class UltralyticsPlateDetector:
     def _load_model(self) -> Any:
         if not self.weights_path.exists():
             raise FileNotFoundError(
-                f"Detector weights not found: {self.weights_path}. "
-                "Train with `python training/train_detector.py`."
+                f"Detector weights not found: {self.weights_path}. Train with `python training/train_detector.py`."
             )
         try:
             from ultralytics import YOLO
@@ -85,12 +84,17 @@ class UltralyticsVehicleDetector(UltralyticsPlateDetector):
 
     def detect(self, image: np.ndarray) -> list[VehicleDetection]:
         results = self.model.predict(
-            source=image, conf=self.confidence_threshold, imgsz=self.image_size, device=self.device,
-            classes=list(self.classes), verbose=False,
+            source=image,
+            conf=self.confidence_threshold,
+            imgsz=self.image_size,
+            device=self.device,
+            classes=([0] if self.model.names.get(0) == "person" else []) + list(self.classes),
+            verbose=False,
         )
         if len(results) != 1 or getattr(results[0], "boxes", None) is None:
             raise RuntimeError("Vehicle model returned no detection result")
         detections = []
+        self.people = [] if self.model.names.get(0) == "person" else None
         for result in results:
             boxes = getattr(result, "boxes", None)
             if boxes is None:
@@ -98,9 +102,14 @@ class UltralyticsVehicleDetector(UltralyticsPlateDetector):
             for bbox, confidence, category in zip(
                 boxes.xyxy.cpu().tolist(), boxes.conf.cpu().tolist(), boxes.cls.cpu().tolist(), strict=True
             ):
+                if int(category) == 0 and self.people is not None:
+                    self.people.append(PersonDetection([round(float(v)) for v in bbox], float(confidence)))
                 if int(category) in self.classes:
-                    detections.append(VehicleDetection(
-                        bbox=[round(float(value)) for value in bbox], confidence=float(confidence),
-                        kind=self.classes[int(category)],
-                    ))
+                    detections.append(
+                        VehicleDetection(
+                            bbox=[round(float(value)) for value in bbox],
+                            confidence=float(confidence),
+                            kind=self.classes[int(category)],
+                        )
+                    )
         return detections

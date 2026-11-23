@@ -35,6 +35,10 @@ lắng nghe localhost; đổi `PARKING_HOST` khi cần và dùng HTTPS ở rever
 
 ## Thiết lập camera
 
+Để chỉ tracking ID/quỹ đạo trên toàn khung hình, có thể bỏ qua tạo vị trí và vẽ
+vùng (`regions: []`). Cấu hình vùng vẫn bắt buộc cho quản lý từng chỗ đỗ. Xem
+[TRACKING.md](TRACKING.md) để lấy tọa độ qua API và xuất video có ID.
+
 1. Tạo các vị trí ở tab **Bản đồ**. Tọa độ này thuộc sơ đồ bãi, trong phạm vi
    2000×1200; không phải tọa độ ảnh camera.
 2. Tạo hợp đồng hoặc gán biển số cho vị trí. Xe chưa đăng ký tạo cảnh báo,
@@ -199,3 +203,17 @@ Nguồn model và giao thức:
 [Ollama Qwen3-VL](https://ollama.com/library/qwen3-vl:4b-instruct),
 [Ollama Chat API](https://docs.ollama.com/api/chat),
 [ONNX Runtime](https://onnxruntime.ai/docs/api/python/api_summary.html).
+
+## Lịch sử tracking và vùng đa giác
+
+Xem [TRACKING.md](TRACKING.md) cho Re-ID theo track, vẽ đa giác, archive và phát lại
+video file. Ảnh đại diện dùng chung `OCR_REVIEW_ROOT` nên volume `review-media`
+trong Compose đã giữ chúng bền vững; backup workspace bao gồm ảnh track.
+Nguồn trực tiếp chưa ghi hình. Dọn lịch sử không xóa video nguồn.
+
+## An toàn và gợi ý đỗ
+
+Hai tab mới và các API cấu hình được mô tả trong
+[SAFETY_AND_PARKING_ADVICE.md](SAFETY_AND_PARKING_ADVICE.md). Khói/lửa mặc định
+không chạy cho đến khi bật luật tương ứng. Ảnh bằng chứng dùng volume review-media;
+backup workspace đã bao gồm ảnh cảnh báo và ảnh đề xuất còn được tham chiếu.
